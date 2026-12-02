@@ -22,7 +22,7 @@ let B={livraisonFR:12.99,livraisonDOM:16.99,acomptePct:40};
 try{const u=new URLSearchParams(location.search).get("apercu");if(u){store.set("eug_apercu",u);history.replaceState(null,"",location.pathname+location.hash)}}catch(_){}
 let AP=store.get("eug_apercu");let apOk=!!AP;
 const ferme=()=>!!(C.attente&&C.attente.ouvert===false)&&!apOk;
-const OUVERT_TJ=["legal","cgv","confidentialite","devis","merci","entretien"];
+const OUVERT_TJ=["legal","cgv","confidentialite","devis","merci","entretien","regler"];
 
 async function load(){
   const [a,b,c,d]=await Promise.allSettled([sb.from("site_contenu").select("id,data"),AP?sb.rpc("catalogue_apercu",{p_code:AP}):sb.rpc("catalogue_public"),sb.rpc("reglages_boutique"),AP?sb.rpc("apercu_ok",{p_code:AP}):Promise.resolve({data:false})]);
@@ -512,6 +512,33 @@ function vMerci(q){
   <div class="lead prose"><p>${solde?"Merci, votre paiement est bien reçu. Votre création part très vite : nous vous envoyons le suivi dès l'expédition.":"Merci pour votre confiance. Votre paiement est bien reçu et un e-mail de confirmation vient de partir. Nous préparons votre création et revenons vers vous très vite."}</p></div>
   <div class="actions" style="margin-top:28px"><a class="btn" href="#/creations">Continuer la visite</a></div></section>`;
 }
+/* ---------- régler une facture (lien et QR code imprimés sur la facture) ---------- */
+async function loadRegler(token,q){
+  main.innerHTML=`<section class="wrap pagehead"><p class="eyebrow">Facture</p><h1>Chargement…</h1></section>`;
+  const{data,error}=await sb.rpc("facture_publique",{p_token:token});
+  if(error||!data){main.innerHTML=`<section class="wrap pagehead"><p class="eyebrow">Facture</p><h1>Cette facture est introuvable</h1><p class="lead">Le lien est peut-être incomplet. Écrivez-nous à <a href="mailto:contact@eugceo.fr">contact@eugceo.fr</a> ou au 07 82 16 12 80.</p></section>`;return}
+  const d=data;const ok=/(^|&)ok=1/.test(q||"");const n=v=>Number(v)||0;const reste=n(d.reste);
+  const ib=String(d.iban||"").replace(/\s+/g,"").replace(/(.{4})/g,"$1 ").trim();
+  let corps;
+  if(ok&&reste>0)corps=`<p class="msg">Merci ! Votre paiement est en cours de validation. Vous recevez une confirmation par e-mail dans quelques minutes.</p>`;
+  else if(reste<=0)corps=`<p class="msg">${d.statut==="Payée"?"Cette facture est réglée. Merci !":"Il n'y a rien à régler sur cette facture. Pour toute question, écrivez-nous à <a href=\"mailto:contact@eugceo.fr\">contact@eugceo.fr</a>."}</p>`;
+  else corps=`<div class="devis-tot"><span>${n(d.avance)>0?"Reste à payer":"À payer"}</span><b>${eur2(reste)}</b></div>
+    <div><p class="eyebrow" style="margin-bottom:8px">Par carte bancaire</p><div class="actions"><button type="button" class="btn" data-regler="${esc(token)}">Payer ${eur2(reste)}</button></div><p class="note-s">Paiement sécurisé par carte bancaire, Apple Pay ou Google Pay.</p><div data-out-rg aria-live="polite"></div></div>
+    ${ib?`<div><p class="eyebrow" style="margin-bottom:8px">Ou par virement</p><p>Titulaire : ${esc(d.titulaire||"EUGCEO")}<br>IBAN : <b>${esc(ib)}</b>${d.bic?`<br>BIC : ${esc(d.bic)}`:""}<br>Référence à indiquer : <b>${esc(d.numero||"")}</b></p></div>`:""}`;
+  main.innerHTML=`<section class="wrap pagehead" style="padding-bottom:24px"><p class="eyebrow">Facture ${esc(d.numero||"")}</p><h1>Régler votre facture</h1><p class="lead">${d.client?"Bonjour "+esc(d.client)+", v":"V"}oici le règlement de votre facture du ${dfr(d.date)}${d.designation?" : "+esc(d.designation):""}.</p></section>
+  <section class="wrap"><div class="devis">
+   <div class="devis-tot" style="border:0;padding:0"><span>Total de la facture</span><b>${eur2(d.total)}</b></div>
+   ${n(d.avance)>0?`<div class="devis-tot" style="border:0;padding:0"><span>Déjà versé</span><b>− ${eur2(d.avance)}</b></div>`:""}
+   ${corps}
+  </div></section>`;
+}
+async function payerFacture(b){
+  b.disabled=true;const out=document.querySelector("[data-out-rg]");
+  const{data,error}=await sb.functions.invoke("paiement-creer",{body:{type:"facture",token:b.dataset.regler}});
+  let d=data;if(error){try{d=await error.context.json()}catch(_){d={}}}
+  if(d&&d.url){location.href=d.url;return}
+  b.disabled=false;if(out)out.innerHTML=`<p class="msg err">${d&&d.error==="non_configure"?"Le paiement par carte n'est pas encore ouvert : vous pouvez régler par virement.":d&&d.error==="rien_a_payer"?"Cette facture n'a plus rien à régler.":"Le paiement n'a pas pu démarrer. Réessayez dans un instant."}</p>`;
+}
 async function payerAcompte(b){
   b.disabled=true;const out=document.querySelector("[data-out-ac]");
   const{data,error}=await sb.functions.invoke("paiement-creer",{body:{type:"devis",token:b.dataset.payerAcompte}});
@@ -530,6 +557,7 @@ function render(keepScroll){
   document.body.classList.toggle("attente",ferme());
   document.body.classList.toggle("apercu",apOk&&!!(C.attente&&C.attente.ouvert===false));
   if(att){document.title="EUGCEO · Bientôt";main.innerHTML=vAttente();document.body.dataset.r="attente";lastRoute="attente";footer();return}
+  if(r==="regler"){document.title="Régler votre facture · EUGCEO";if(lastRoute!=="regler/"+arg+q){lastRoute="regler/"+arg+q;window.scrollTo(0,0);loadRegler(arg||"",q)}footer();return}
   if(r==="devis"){document.title="Votre devis · EUGCEO";if(lastRoute!=="devis/"+arg){lastRoute="devis/"+arg;window.scrollTo(0,0);loadDevis(arg||"")}footer();return}
   main.innerHTML=r==="creation"?vCreation(arg):r==="merci"?vMerci(q):(ROUTES[r]||vAccueil)();
   if(r==="panier"){codeEtat=null;const g=document.getElementById("cartForm");if(g)totauxPanier(g)}
@@ -582,6 +610,7 @@ document.addEventListener("click",e=>{
   const cq=e.target.closest("[data-cq]");if(cq){const c=cartGet();const it=c.find(x=>x.id===cq.dataset.id);const p=P.find(x=>x.id===cq.dataset.id);if(it&&p){it.qte=Math.max(1,Math.min(Number(p.disponible)||1,it.qte+Number(cq.dataset.cq)))}cartSet(c);render(true);return}
   const cr=e.target.closest("[data-crm]");if(cr){cartSet(cartGet().filter(x=>x.id!==cr.dataset.crm));render(true);return}
   const pa=e.target.closest("[data-payer-acompte]");if(pa){payerAcompte(pa);return}
+  const rg=e.target.closest("[data-regler]");if(rg){payerFacture(rg);return}
   const pt=e.target.closest("[data-promo-toggle]");if(pt){const bx=pt.parentNode.querySelector("[data-promo]");const o=bx.hidden;bx.hidden=!o;pt.setAttribute("aria-expanded",String(o));if(o){const i=bx.querySelector("input");if(i)i.focus()}return}
   const f=e.target.closest("[data-f]");if(f){filtre=f.dataset.f;render(true);return}
   const g=e.target.closest("[data-g]");
