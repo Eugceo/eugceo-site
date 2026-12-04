@@ -36,6 +36,8 @@ async function load(){
 /* ---------- créations ---------- */
 function titre(p){const s=p.site||{};if(s.titre)return s.titre;return[p.modele,p.longueur?p.longueur+"″":"",p.couleur&&p.couleur!=="Noir Naturel"?p.couleur:""].filter(Boolean).join(" · ")||"Création EUGCEO"}
 function dispo(p){const s=p.site||{};if(s.mode==="commande")return false;return Number(p.disponible)>0}
+function avantHtml(p){const s=p.site||{};const a=Number(s.avant),v=prix(p);return a>0&&v!=null&&a>v?`<s class="avant">${eur(a)}</s> `:""}
+function remHtml(p){const s=p.site||{};const a=Number(s.avant),v=prix(p);return a>0&&v!=null&&a>v?` <span class="rem">−${Math.round((1-v/a)*100)} %</span>`:""}
 function prix(p){const v=(p.site||{}).prix;return v===""||v==null||isNaN(Number(v))?null:Number(v)}
 function photos(p){const s=p.site||{};return(Array.isArray(s.photos)?s.photos:[]).filter(Boolean)}
 function densite(p){const d=Number(String(p.densite).replace(",","."));if(!d)return"";return Math.round(d<10?d*100:d)+" %"}
@@ -44,7 +46,7 @@ function card(p){
   return`<a class="card" href="#/creation/${encodeURIComponent(p.id)}">
     <div class="pic">${ph?`<img src="${esc(media(ph))}" alt="${esc(titre(p))}" loading="lazy">`:`<div class="ph"></div>`}<span class="tag${dispo(p)?" ok":""}">${dispo(p)?"Disponible":"Sur commande"}</span></div>
     <h3>${esc(titre(p))}</h3>
-    <div class="meta"><span>${esc([p.construction,p.lace_taille].filter(Boolean).join(" · "))}</span><span class="price">${pr!=null?eur(pr):"Prix sur demande"}</span></div>
+    <div class="meta"><span>${esc([p.construction,p.lace_taille].filter(Boolean).join(" · "))}</span><span class="price">${pr!=null?avantHtml(p)+eur(pr):"Prix sur demande"}</span></div>
   </a>`;
 }
 
@@ -191,7 +193,7 @@ function vCreation(id){
     <div class="info">
       <span class="tag${dispo(p)?" ok":""}" style="align-self:flex-start">${dispo(p)?"Disponible · expédiée sous 48 h":"Sur commande · 15 à 30 jours"}</span>
       <h1 style="font-size:clamp(34px,4.4vw,52px)">${esc(t)}</h1>
-      <p class="price">${pr!=null?eur(pr):"Prix sur demande"}</p>${pr!=null&&estBundle(p)&&(Number(B.lotPct)>0||Number(B.lotRemise)>0)?`<p class="muted" style="margin-top:-6px">${Number(B.lotPct)>0?`${B.lotPctNom?esc(B.lotPctNom)+" : ":""}−${Number(B.lotPct)} % dès ${Number(B.lotTaille)||3} bundles`:`−${eur2(B.lotRemise)} par lot de ${Number(B.lotTaille)||3} bundles`}, appliqué dans le panier</p>`:""}${pr!=null&&estBundle(p)&&Number(B.lotsRemise)>0&&(B.lotsCompo||[]).some(C=>C.m===p.modele)?`<p class="muted" style="margin-top:-6px">${B.lotsNom?esc(B.lotsNom)+" : ":""}−${eur2(B.lotsRemise)} sur nos lots ${esc(p.modele)} (${(B.lotsCompo||[]).filter(C=>C.m===p.modele).map(C=>(C.lg||[]).map(x=>x+"″").join(" + ")).map(esc).join(" ou ")}), appliqué dans le panier</p>`:""}
+      <p class="price">${pr!=null?avantHtml(p)+eur(pr)+remHtml(p):"Prix sur demande"}</p>${pr!=null&&estBundle(p)&&(Number(B.lotPct)>0||Number(B.lotRemise)>0)?`<p class="muted" style="margin-top:-6px">${Number(B.lotPct)>0?`${B.lotPctNom?esc(B.lotPctNom)+" : ":""}−${Number(B.lotPct)} % dès ${Number(B.lotTaille)||3} bundles`:`−${eur2(B.lotRemise)} par lot de ${Number(B.lotTaille)||3} bundles`}, appliqué dans le panier</p>`:""}${pr!=null&&estBundle(p)&&Number(B.lotsRemise)>0&&(B.lotsCompo||[]).some(C=>C.m===p.modele)?`<p class="muted" style="margin-top:-6px">${B.lotsNom?esc(B.lotsNom)+" : ":""}−${eur2(B.lotsRemise)} sur nos lots ${esc(p.modele)} (${(B.lotsCompo||[]).filter(C=>C.m===p.modele).map(C=>(C.lg||[]).map(x=>x+"″").join(" + ")).map(esc).join(" ou ")}), appliqué dans le panier</p>`:""}
       ${s.description?`<div class="prose" style="color:var(--muted)">${paras(s.description)}</div>`:""}
       ${specs.length?`<dl class="specs">${specs.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`:""}
       <div class="actions">${pr!=null?`<button type="button" class="btn" data-add="${esc(p.id)}">${dispo(p)?"Ajouter au panier":`Commander · acompte ${Number(B.acomptePct)||40} %`}</button><a class="btn ghost" href="#reserver" data-scroll="reserver">Une question ?</a>`:`<a class="btn" href="#reserver" data-scroll="reserver">${dispo(p)?"Réserver cette création":"La commander"}</a>`}</div>

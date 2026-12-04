@@ -530,3 +530,5 @@ body.apercu .hd::after{background:var(--ink)}
 .rv-recap{margin:0;padding:14px 16px;background:var(--sable,#F4F0EA);font-size:15px}
 .rdv-ok p{font-size:16px;line-height:1.6;margin:0 0 14px}
 @media (max-width:560px){.rv-adr{flex-direction:column;align-items:stretch}}
+
+.avant{color:var(--muted,#8a8a8a);font-weight:400;font-size:.85em;margin-right:4px}.rem{display:inline-block;font-size:.6em;vertical-align:middle;padding:2px 8px;border-radius:99px;background:#5e4c42;color:#fff;letter-spacing:.02em}
