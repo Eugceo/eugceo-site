@@ -353,16 +353,31 @@ async function loadDevis(token){
 function vDevis(d,token){
   const s=d.societe||{};const lignes=d.lignes||[];const n=v=>Number(String(v??"").replace(",","."))||0;
   const tot=n(d.total)||lignes.reduce((t,l)=>t+n(l.qte||1)*n(l.prix),0)-n(d.remise)+n(d.port);
-  const expire=d.statut==="Envoyé"&&d.validite&&d.validite<new Date().toISOString().slice(0,10);
+  const lim=d.limite?new Date(d.limite):null;const limTxt=lim?lim.toLocaleString("fr-FR",{weekday:"long",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}):"";
+  const expire=!d.limite&&d.statut==="Envoyé"&&d.validite&&d.validite<new Date().toISOString().slice(0,10);
+  const paye=n(d.paye),reste=Math.max(0,Math.round((tot-paye)*100)/100),ac=n(d.acompte);
   let action="";
-  if(d.statut==="Accepté")action=`<p class="msg">Devis accepté le ${dfr(d.accepteLe)}${d.acceptePar?" par "+esc(String(d.acceptePar).replace(/\.$/,"")):""}. Merci !${d.acomptePaye?` Acompte de ${eur2(d.acomptePaye.montant)} reçu le ${dfr(d.acomptePaye.le)} : votre commande est confirmée. Elle vous sera expédiée une fois le solde réglé ; nous vous enverrons votre facture avec le lien de paiement dès qu'elle sera prête.`:n(d.acompte)?"":" Nous revenons vers vous très vite pour la suite."}</p>${!d.acomptePaye&&n(d.acompte)?`<div class="actions" style="margin-top:20px"><button type="button" class="btn" data-payer-acompte="${esc(token)}">Payer l'acompte · ${eur2(d.acompte)}</button></div><p class="note-s">Paiement sécurisé par carte bancaire, Apple Pay ou Google Pay.</p><div data-out-ac aria-live="polite"></div>`:""}`;
-  else if(d.statut==="Refusé"||d.statut==="Annulé")action=`<p class="msg">Ce devis n'est plus valable. Écrivez-nous si vous souhaitez un nouveau devis.</p>`;
+  if(d.clos){
+    action=d.renouvReponse==="refusé"?`<p class="msg">Nous ne sommes malheureusement plus en mesure de proposer ce devis. N'hésitez pas à <a href="#/contact">nous écrire</a> : nous serons ravis d'imaginer une nouvelle proposition avec vous.</p>`
+      :d.renouvLe&&!d.renouvReponse?`<p class="msg">Votre demande de renouvellement nous est bien parvenue. Nous revenons vers vous très vite.</p>`
+      :`<p class="msg">Ce devis est arrivé à échéance. Vous souhaitez toujours cette création ? Demandez-nous de le renouveler.</p><div class="actions" style="margin-top:18px"><button type="button" class="btn" data-dv-renouv="${esc(token)}">Demander le renouvellement</button></div><div data-out-dv aria-live="polite"></div>`;
+  }
+  else if(d.statut==="Accepté"){
+    const intro=`<p class="msg">Devis accepté le ${dfr(d.accepteLe)}${d.acceptePar?" par "+esc(String(d.acceptePar).replace(/\.$/,"")):""}. Merci pour votre confiance.</p>`;
+    if(paye>0&&reste<=0)action=intro+`<p class="msg">Votre commande est entièrement réglée. Nous prenons le plus grand soin de votre création et revenons vers vous dès qu'elle sera prête à vous rejoindre.</p>`;
+    else if(paye>0)action=intro+`<p class="msg">Nous avons bien reçu ${eur2(paye)}. Le solde de <b>${eur2(reste)}</b> peut être réglé à votre convenance, à tout moment.</p><div class="actions" style="margin-top:20px"><button type="button" class="btn" data-payer-acompte="${esc(token)}" data-montant="solde">Régler le solde · ${eur2(reste)}</button></div><div data-out-ac aria-live="polite"></div>`;
+    else action=intro+`<p class="msg">Pour confirmer votre commande, choisissez votre règlement :</p><div class="actions" style="margin-top:20px;display:flex;gap:12px;flex-wrap:wrap">${ac>0&&ac<tot?`<button type="button" class="btn" data-payer-acompte="${esc(token)}" data-montant="acompte">Payer l'acompte · ${eur2(ac)}</button><button type="button" class="btn ghost" data-payer-acompte="${esc(token)}" data-montant="total">Payer la totalité · ${eur2(tot)}</button>`:`<button type="button" class="btn" data-payer-acompte="${esc(token)}" data-montant="total">Payer · ${eur2(tot)}</button>`}</div>${ac>0&&ac<tot?`<p class="note-s" style="margin-top:12px">Avec l'acompte, le solde de ${eur2(tot-ac)} pourra être réglé à votre convenance, avant l'expédition de votre création.</p>`:""}<div data-out-ac aria-live="polite"></div>`;
+  }
+  else if(d.statut==="Refusé"||d.statut==="Annulé")action=d.refusPar==="cliente"?`<p class="msg">Vous avez décliné ce devis. Nous restons à votre entière disposition pour toute nouvelle demande.</p>`:`<p class="msg">Ce devis n'est plus valable. Écrivez-nous si vous souhaitez un nouveau devis.</p>`;
   else if(expire)action=`<p class="msg">Ce devis a expiré le ${dfr(d.validite)}. Écrivez-nous pour en recevoir un nouveau.</p>`;
-  else action=`<form class="form" id="dvAccept" data-token="${esc(token)}" novalidate style="max-width:560px">
+  else action=`${d.statut==="En attente"?`<p class="msg">Vous avez souhaité prendre le temps de la réflexion : ${lim?"votre création vous est réservée jusqu'au "+limTxt+".":"votre création vous est réservée."}</p>`:lim?`<p class="note-s">Cette proposition, et les créations qu'elle contient, vous sont réservées jusqu'au ${limTxt}.</p>`:""}
+    <form class="form" id="dvAccept" data-token="${esc(token)}" novalidate style="max-width:560px;margin-top:14px">
     <div class="fld full"><label for="f_dvnom">Votre nom et prénom</label><input id="f_dvnom" name="nom" maxlength="120" autocomplete="name" value="${esc(d.client||"")}"></div>
-    <label class="consent full"><input type="checkbox" name="ok"><span>J'ai lu ce devis et je l'accepte (bon pour accord)${n(d.acompte)?`, avec un acompte de ${eur2(d.acompte)} à verser`:""}. J'ai pris connaissance des <a href="#/cgv" target="_blank">conditions générales de vente</a>.</span></label>
-    <div class="full"><button class="btn" type="submit">J'accepte le devis</button></div><div class="full" data-out aria-live="polite"></div></form>`;
-  return`<section class="wrap pagehead" style="padding-bottom:24px"><p class="eyebrow">Devis ${esc(d.numero||"")}</p><h1>Votre devis</h1><p class="lead">Établi le ${dfr(d.date)} pour ${esc(d.client||"")}, valable jusqu'au ${dfr(d.validite)}.</p></section>
+    <label class="consent full"><input type="checkbox" name="ok"><span>J'ai lu ce devis et je l'accepte (bon pour accord). J'ai pris connaissance des <a href="#/cgv" target="_blank">conditions générales de vente</a>.</span></label>
+    <div class="full" style="display:flex;gap:12px;flex-wrap:wrap"><button class="btn" type="submit">J'accepte le devis</button>${d.statut==="Envoyé"&&d.limite?`<button class="btn ghost" type="button" data-dv-attente="${esc(token)}">Mettre en attente 48 h</button>`:""}<button class="btn ghost" type="button" data-dv-decliner>Décliner</button></div>
+    <div class="full" data-dv-refus hidden><div class="fld"><label for="f_dvraison">Souhaitez-vous nous dire pourquoi ? (facultatif)</label><textarea id="f_dvraison" maxlength="600" rows="3"></textarea></div><button class="btn ghost" type="button" data-dv-refuser="${esc(token)}" style="margin-top:10px">Confirmer : je décline ce devis</button></div>
+    <div class="full" data-out aria-live="polite"></div></form>`;
+  return`<section class="wrap pagehead" style="padding-bottom:24px"><p class="eyebrow">Devis ${esc(d.numero||"")}</p><h1>Votre devis</h1><p class="lead">Établi le ${dfr(d.date)} pour ${esc(d.client||"")}${d.limite?"":", valable jusqu'au "+dfr(d.validite)}.</p></section>
   <section class="wrap"><div class="devis">
     <div class="dv-head"><div><b>${esc(s.denomination||"EUGCEO")}</b><br><span>${esc(s.forme||"")}${s.capital?" au capital de "+eur2(s.capital):""}<br>${esc(s.adresse||"")} ${esc(s.cpVille||"")}<br>SIREN ${esc(s.siren||"")}${s.villeRcs?" · RCS "+esc(s.villeRcs):""}</span></div><div class="r"><b>Devis ${esc(d.numero||"")}</b><br><span>${dfr(d.date)}</span></div></div>
     ${d.objet?`<p><b>Objet :</b> ${esc(d.objet)}</p>`:""}
@@ -373,7 +388,12 @@ function vDevis(d,token){
     <div class="dv-foot">${d.delai?`<p>Délai : ${esc(d.delai)}</p>`:""}${d.conditions?`<p>${esc(d.conditions)}</p>`:""}${s.tva==="Oui"?"":"<p>TVA non applicable, article 293 B du CGI.</p>"}</div>
   </div>
   <div style="margin-top:32px">${action}</div>
-  ${d.statut==="Envoyé"?`<p class="note-s">Une question avant d'accepter ? <a href="#/contact">Écrivez-nous</a>.</p>`:""}</section>`;
+  ${(d.statut==="Envoyé"||d.statut==="En attente")&&!d.clos?`<p class="note-s">Une question avant d'accepter ? <a href="#/contact">Écrivez-nous</a>.</p>`:""}</section>`;
+}
+async function repondreDevis(token,action,raison,out){
+  const{data,error}=await sb.rpc("repondre_devis",{p_token:token,p_action:action,p_nom:"",p_raison:raison||""});
+  if(!error&&(data==="ok"||data==="deja"))return loadDevis(token);
+  if(out)out.innerHTML=`<p class="msg err">${data==="indisponible"?"Ce devis ne peut plus être modifié. Écrivez-nous.":"L'envoi n'a pas fonctionné. Réessayez dans un instant."}</p>`;
 }
 async function accepterDevis(f){
   const out=f.querySelector("[data-out]");const nom=f.elements.nom.value.trim();const show=(t,e)=>{out.innerHTML=`<p class="msg${e?" err":""}">${esc(t)}</p>`};
@@ -543,10 +563,10 @@ async function payerFacture(b){
 }
 async function payerAcompte(b){
   b.disabled=true;const out=document.querySelector("[data-out-ac]");
-  const{data,error}=await sb.functions.invoke("paiement-creer",{body:{type:"devis",token:b.dataset.payerAcompte}});
+  const{data,error}=await sb.functions.invoke("paiement-creer",{body:{type:"devis",token:b.dataset.payerAcompte,montant:b.dataset.montant||"acompte"}});
   let d=data;if(error){try{d=await error.context.json()}catch(_){d={}}}
   if(d&&d.url){location.href=d.url;return}
-  b.disabled=false;if(out)out.innerHTML=`<p class="msg err">${d&&d.error==="non_configure"?"Le paiement en ligne n'est pas encore ouvert : nous vous contactons pour régler l'acompte.":d&&d.error==="deja"?"Cet acompte est déjà payé.":"Le paiement n'a pas pu démarrer. Réessayez dans un instant."}</p>`;
+  b.disabled=false;if(out)out.innerHTML=`<p class="msg err">${d&&d.error==="non_configure"?"Le paiement en ligne n'est pas encore ouvert : nous vous contactons pour régler l'acompte.":d&&d.error==="deja"?"Cet acompte est déjà payé.":d&&d.error==="rien_a_payer"?"Il n'y a plus rien à régler sur ce devis.":"Le paiement n'a pas pu démarrer. Réessayez dans un instant."}</p>`;
 }
 const ROUTES={"":vAccueil,creations:vCreations,prestations:vPrestations,rendezvous:vRdv,maison:vMaison,entretien:vEntretien,contact:vContact,legal:()=>vLegal("legal"),cgv:()=>vLegal("cgv"),panier:vPanier,confidentialite:()=>vLegal("confidentialite")};
 const TITLES={panier:"Panier",merci:"Merci",cgv:"Conditions générales de vente",creations:"Créations",prestations:"Prestations",rendezvous:"Rendez-vous",maison:"La Maison",entretien:"Entretien",contact:"Contact",legal:"Mentions légales",confidentialite:"Confidentialité"};
@@ -612,6 +632,10 @@ document.addEventListener("click",e=>{
   const cq=e.target.closest("[data-cq]");if(cq){const c=cartGet();const it=c.find(x=>x.id===cq.dataset.id);const p=P.find(x=>x.id===cq.dataset.id);if(it&&p){it.qte=Math.max(1,Math.min(Number(p.disponible)||1,it.qte+Number(cq.dataset.cq)))}cartSet(c);render(true);return}
   const cr=e.target.closest("[data-crm]");if(cr){cartSet(cartGet().filter(x=>x.id!==cr.dataset.crm));render(true);return}
   const pa=e.target.closest("[data-payer-acompte]");if(pa){payerAcompte(pa);return}
+  {const x=e.target.closest("[data-dv-attente]");if(x){x.disabled=true;repondreDevis(x.dataset.dvAttente,"attente","",document.querySelector("#dvAccept [data-out]"));return}}
+  {const x=e.target.closest("[data-dv-decliner]");if(x){const r=document.querySelector("[data-dv-refus]");if(r){r.hidden=false;r.querySelector("textarea").focus()}return}}
+  {const x=e.target.closest("[data-dv-refuser]");if(x){x.disabled=true;repondreDevis(x.dataset.dvRefuser,"refus",(document.querySelector("#f_dvraison")||{}).value||"",document.querySelector("#dvAccept [data-out]"));return}}
+  {const x=e.target.closest("[data-dv-renouv]");if(x){x.disabled=true;repondreDevis(x.dataset.dvRenouv,"renouvellement","",document.querySelector("[data-out-dv]"));return}}
   const rg=e.target.closest("[data-regler]");if(rg){payerFacture(rg);return}
   const pt=e.target.closest("[data-promo-toggle]");if(pt){const bx=pt.parentNode.querySelector("[data-promo]");const o=bx.hidden;bx.hidden=!o;pt.setAttribute("aria-expanded",String(o));if(o){const i=bx.querySelector("input");if(i)i.focus()}return}
   const f=e.target.closest("[data-f]");if(f){filtre=f.dataset.f;render(true);return}
