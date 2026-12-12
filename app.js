@@ -538,7 +538,7 @@ function vMerci(q){
 async function loadRegler(token,q){
   main.innerHTML=`<section class="wrap pagehead"><p class="eyebrow">Facture</p><h1>Chargement…</h1></section>`;
   const{data,error}=await sb.rpc("facture_publique",{p_token:token});
-  if(error||!data){main.innerHTML=`<section class="wrap pagehead"><p class="eyebrow">Facture</p><h1>Cette facture est introuvable</h1><p class="lead">Le lien est peut-être incomplet. Écrivez-nous à <a href="mailto:contact@eugceo.fr">contact@eugceo.fr</a> ou au 07 82 16 12 80.</p></section>`;return}
+  if(error||!data){main.innerHTML=`<section class="wrap pagehead"><p class="eyebrow">Facture</p><h1>Cette facture est introuvable</h1><p class="lead">Le lien est peut-être incomplet. Écrivez-nous à <a href="mailto:contact@eugceo.fr">contact@eugceo.fr</a> ou au 07 49 64 89 72.</p></section>`;return}
   const d=data;const ok=/(^|&)ok=1/.test(q||"");const n=v=>Number(v)||0;const reste=n(d.reste);
   const ib=String(d.iban||"").replace(/\s+/g,"").replace(/(.{4})/g,"$1 ").trim();
   let corps;
