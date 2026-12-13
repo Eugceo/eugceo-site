@@ -499,12 +499,12 @@ function totauxPanier(f){
   const remL=L.map(l=>rate?l.prix*l.qte*rate:0);
   if(lotTot>0&&lotTot>remL.reduce((a,x)=>a+x,0)){L.forEach((l,i)=>remL[i]=estBundle(l.p)?(lotP>0?l.prix*l.qte*lotP/100:lotTot*l.qte/nbB):0);lib=lotP>0?(B.lotPctNom?B.lotPctNom+" : ":"")+"−"+lotP+" % dès "+lotT+" bundles":"Lot de "+lotT+" bundles";if(e&&e.valide&&!e.proprio)lib+=" (plus avantageux que le code)"}
   /* remise sur les lots déjà composés (ex. Pixie Curly 18″ + 18″ + 20″) : seulement pour un lot complet */
-  {const lotsR=Number(B.lotsRemise)||0;const LC=Array.isArray(B.lotsCompo)?B.lotsCompo:[];
-   if(lotsR>0&&LC.length){const dispo=L.map(l=>estBundle(l.p)?l.qte:0),part=L.map(()=>0);let nL=0;
-    for(const C of LC){const lgs=(C.lg||[]).map(Number).filter(x=>x>0);if(!lgs.length)continue;
+  {const LC=(Array.isArray(B.lotsCompo)?B.lotsCompo:[]).filter(C=>Number(C.rem)>0);let nomL="";
+   if(LC.length){const dispo=L.map(l=>estBundle(l.p)?l.qte:0),part=L.map(()=>0);let nL=0;
+    for(const C of LC){const lotsR=Number(C.rem)||0;const lgs=(C.lg||[]).map(Number).filter(x=>x>0);if(!lgs.length)continue;
      for(let g=0;g<20;g++){const pris=L.map(()=>0);let ok=true;for(const lg of lgs){const k=L.findIndex((l,j)=>estBundle(l.p)&&(l.p.modele||"")===C.m&&Number(String(l.p.longueur).replace(",","."))===lg&&dispo[j]-pris[j]>0);if(k<0){ok=false;break}pris[k]++}
-      if(!ok)break;pris.forEach((q,j)=>{dispo[j]-=q;part[j]+=q*lotsR/lgs.length});nL++}}
-    if(nL>0&&part.reduce((a,x)=>a+x,0)>remL.reduce((a,x)=>a+x,0)){part.forEach((v,i)=>remL[i]=v);lib=(B.lotsNom?B.lotsNom+" : ":"")+(nL>1?nL+" lots complets":"Lot complet");if(e&&e.valide&&!e.proprio)lib+=" (plus avantageux que le code)"}}}
+      if(!ok)break;pris.forEach((q,j)=>{dispo[j]-=q;part[j]+=q*lotsR/lgs.length});nL++;if(!nomL&&C.nom)nomL=C.nom}}
+    if(nL>0&&part.reduce((a,x)=>a+x,0)>remL.reduce((a,x)=>a+x,0)){part.forEach((v,i)=>remL[i]=v);lib=((nomL||B.lotsNom)?(nomL||B.lotsNom)+" : ":"")+(nL>1?nL+" lots complets":"Lot complet");if(e&&e.valide&&!e.proprio)lib+=" (plus avantageux que le code)"}}}
   const plein=L.reduce((t,l)=>t+l.maintenant,0);
   const net=L.reduce((t,l,i)=>{const pu=r(l.prix-remL[i]/l.qte);return t+(l.stock?pu:r(pu*pct/100))*l.qte},0);
   rate=remL.some(x=>x>0)?1:0;
