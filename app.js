@@ -439,7 +439,8 @@ function vPanier(){
       <option value="retrait"${liv==="retrait"?" selected":""}>Retrait sur rendez-vous à Rennes · gratuit</option></select></div>
     ${liv==="retrait"?`<p class="note-s full" style="margin:-6px 0 0;color:#9b7c2e">Retrait en main propre uniquement, sur rendez-vous à Rennes : rien ne vous sera envoyé par la poste. Pour être livrée, choisissez une livraison ci-dessus.</p>`:""}
     ${field("nom","Nom et prénom","text",{req:1,ac:"name"})}${field("email","E-mail","email",{req:1,ac:"email"})}
-    ${field("telephone","Téléphone","tel",{ac:"tel",max:30})}
+    ${field("telephone","Téléphone","tel",{req:1,ac:"tel",max:30})}
+    ${liv==="retrait"?"":`${field("ligne1","Adresse de livraison","text",{req:1,ac:"address-line1",max:200,full:1})}${field("ligne2","Complément d'adresse (facultatif)","text",{ac:"address-line2",max:200,full:1,ph:"Bâtiment, étage, résidence…"})}${field("cp","Code postal","text",{req:1,ac:"postal-code",max:10})}${field("ville","Ville","text",{req:1,ac:"address-level2",max:100})}`}
     <div class="full promo"><button type="button" class="promo-q" data-promo-toggle aria-expanded="false">Vous avez un code promotionnel ?</button>
       <div class="promo-box" data-promo hidden><div class="fld"><label for="f_code">Code promotionnel</label><input id="f_code" name="code" autocomplete="off" autocapitalize="characters" maxlength="20" style="text-transform:uppercase" placeholder="Votre code"></div>
       <div data-code-out aria-live="polite"></div></div></div>
@@ -452,7 +453,7 @@ function vPanier(){
     </div>
     <label class="consent full"><input type="checkbox" name="cgv"><span>J'ai lu et j'accepte les <a href="#/cgv" target="_blank">conditions générales de vente</a>, notamment le délai et les conditions de rétractation.</span></label>
     <div class="full"><button class="btn" type="submit" data-payer>Payer ${eur2(sous+port)}</button></div>
-    <p class="note-s full" style="margin:0">Paiement sécurisé par carte bancaire, Apple Pay ou Google Pay. Les pièces disponibles sont réservées pour vous pendant le paiement.</p>
+    <p class="note-s full" style="margin:0">Paiement sécurisé par carte bancaire ou Apple Pay. Les pièces disponibles sont réservées pour vous pendant le paiement.</p>
     <div class="full" data-out aria-live="polite"></div>
   </form></section>`;
 }
@@ -461,21 +462,44 @@ async function payer(f){
   const v=n=>String(f.elements[n]?f.elements[n].value:"").trim();
   if(v("nom").length<2)return show("Indiquez votre nom et prénom.",1);
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v("email")))return show("Indiquez une adresse e-mail valide : votre confirmation y sera envoyée.",1);
+  if(v("telephone").replace(/\D/g,"").length<9)return show("Indiquez votre numéro de téléphone : il sert au transporteur.",1);
+  const liv=v("livraison");const adr={ligne1:v("ligne1"),ligne2:v("ligne2"),cp:v("cp").replace(/\s/g,""),ville:v("ville")};
+  if(liv!=="retrait"){if(adr.ligne1.length<3)return show("Indiquez votre adresse de livraison.",1);if(!/^\d{5}$/.test(adr.cp))return show("Indiquez un code postal à 5 chiffres.",1);if(adr.ville.length<2)return show("Indiquez votre ville.",1);
+    if(liv==="dom"&&!/^97[1-6]/.test(adr.cp))return show("Ce code postal n'est pas en outre-mer : choisissez la livraison France métropolitaine.",1);if(liv==="fr"&&/^97/.test(adr.cp))return show("Ce code postal est en outre-mer : choisissez la livraison outre-mer.",1)}
   if(!f.elements.cgv.checked)return show("Cochez la case pour accepter les conditions générales de vente.",1);
-  const btn=f.querySelector("button[type=submit]");btn.disabled=true;show("Redirection vers le paiement sécurisé…");
+  const btn=f.querySelector("button[type=submit]");btn.disabled=true;show("Ouverture du paiement sécurisé…");
+  /* le paiement s'ouvre dans un nouvel onglet ; cette page attend la confirmation (le lien Qonto ne revient pas sur le site) */
+  let w=null;try{w=window.open("","_blank")}catch(_){}
+  if(w)try{w.document.write('<p style="font:16px system-ui;padding:40px;text-align:center">Ouverture du paiement sécurisé…</p>')}catch(_){}
   try{
-    const{data,error}=await sb.functions.invoke("paiement-creer",{body:{type:"commande",apercu:AP||"",items:cartGet(),livraison:v("livraison"),client:{nom:v("nom"),email:v("email"),telephone:v("telephone")},code:v("code").toUpperCase(),cagnotte:!!(f.elements.cagnotte&&f.elements.cagnotte.checked),cgv:true}});
+    const{data,error}=await sb.functions.invoke("paiement-creer",{body:{type:"commande",apercu:AP||"",items:cartGet(),livraison:liv,adresse:liv==="retrait"?null:adr,client:{nom:v("nom"),email:v("email"),telephone:v("telephone")},code:v("code").toUpperCase(),cagnotte:!!(f.elements.cagnotte&&f.elements.cagnotte.checked),cgv:true}});
     let d=data;if(error){try{d=await error.context.json()}catch(_){d={}}}
-    if(d&&d.url){store.set("eug_client",{nom:v("nom"),email:v("email"),telephone:v("telephone")});location.href=d.url;return}
+    if(d&&d.url){store.set("eug_client",{nom:v("nom"),email:v("email"),telephone:v("telephone")});
+      if(d.suivi){store.set("eug_cmd",{id:d.suivi,le:Date.now(),url:d.url});if(w){try{w.location.href=d.url}catch(_){location.href=d.url;return}attenteCommande();return}location.href=d.url;return}
+      if(w)try{w.close()}catch(_){}location.href=d.url;return}
+    if(w)try{w.close()}catch(_){}
     btn.disabled=false;
     if(d&&d.error==="ferme")return show("La boutique en ligne n'est pas encore ouverte.",1);
-    const CE={code_inconnu:"Ce code n'existe pas. Vérifiez-le ou laissez la case vide.",code_perso:"C'est votre propre code : il est fait pour les personnes que vous recommandez. Vous pouvez en revanche utiliser votre cagnotte (case à cocher).",code_deja:"Un code d'ambassadrice ne s'utilise qu'une fois par cliente, et vous en avez déjà profité.",cagnotte_plancher:"Votre cagnotte ne peut pas s'appliquer à cette commande. Écrivez-nous, nous trouverons une solution.",code_min:"Ce code s'applique à partir de "+eur2(d&&d.min||150)+" d'achat.",cagnotte_autre:"La cagnotte ne peut être utilisée que par la titulaire du code (même e-mail ou même téléphone).",cagnotte_vide:"Votre cagnotte est vide pour l'instant.",offert:"Votre cagnotte couvre toute la commande : écrivez-nous, nous préparons votre création offerte avec vous."};
+    const CE={telephone:"Indiquez votre numéro de téléphone : il sert au transporteur.",adresse:"Vérifiez votre adresse, votre code postal et votre ville.",adresse_dom:"Ce code postal n'est pas en outre-mer : choisissez la livraison France métropolitaine.",adresse_fr:"Ce code postal est en outre-mer : choisissez la livraison outre-mer.",code_inconnu:"Ce code n'existe pas. Vérifiez-le ou laissez la case vide.",code_perso:"C'est votre propre code : il est fait pour les personnes que vous recommandez. Vous pouvez en revanche utiliser votre cagnotte (case à cocher).",code_deja:"Un code d'ambassadrice ne s'utilise qu'une fois par cliente, et vous en avez déjà profité.",cagnotte_plancher:"Votre cagnotte ne peut pas s'appliquer à cette commande. Écrivez-nous, nous trouverons une solution.",code_min:"Ce code s'applique à partir de "+eur2(d&&d.min||150)+" d'achat.",cagnotte_autre:"La cagnotte ne peut être utilisée que par la titulaire du code (même e-mail ou même téléphone).",cagnotte_vide:"Votre cagnotte est vide pour l'instant.",offert:"Votre cagnotte couvre toute la commande : écrivez-nous, nous préparons votre création offerte avec vous."};
     if(d&&CE[d.error])return show(CE[d.error],1);
     if(d&&d.error==="non_configure")return show("Le paiement en ligne n'est pas encore ouvert. Écrivez-nous depuis la fiche de la création (« Une question ? ») : nous vous recontactons pour la commande.",1);
     if(d&&d.error==="indisponible"){await load();render(true);return show("Une création de votre panier vient d'être réservée par une autre cliente. Vérifiez votre panier.",1)}
     show("Le paiement n'a pas pu démarrer. Réessayez dans un instant ou écrivez-nous.",1);
-  }catch(_){btn.disabled=false;show("Le paiement n'a pas pu démarrer. Réessayez dans un instant.",1)}
+  }catch(_){if(w)try{w.close()}catch(_){}btn.disabled=false;show("Le paiement n'a pas pu démarrer. Réessayez dans un instant.",1)}
 }
+/* commande payée par lien Qonto : on attend la confirmation, puis la page de remerciement */
+let CMD_T=null;
+function attenteCommande(){const c=store.get("eug_cmd");if(!c||!c.id)return false;
+  if(Date.now()-(c.le||0)>3*3600e3){store.set("eug_cmd",null);return false}
+  main.innerHTML=`<section class="wrap pagehead"><p class="eyebrow">Paiement</p><h1>Paiement en cours…</h1>
+   <div class="lead prose"><p>Le paiement sécurisé s'est ouvert dans un nouvel onglet. Une fois votre paiement validé, cette page se met à jour toute seule et vous recevez un e-mail de confirmation.</p></div>
+   <div class="actions" style="margin-top:24px;display:flex;gap:12px;flex-wrap:wrap"><a class="btn" href="${esc(c.url||"#")}" target="_blank" rel="noopener">Rouvrir le paiement</a><button type="button" class="btn ghost" data-cmd-annuler>Revenir au panier</button></div></section>`;
+  window.scrollTo(0,0);clearTimeout(CMD_T);
+  const tic=async()=>{const k=store.get("eug_cmd");if(!k||k.id!==c.id)return;let st=null;try{const{data}=await sb.rpc("commande_statut",{p_id:c.id});st=data}catch(_){}
+    if(st==="payé"){store.set("eug_cmd",null);cartSet([]);location.hash="#/merci";return}
+    if(st==="expiré"||st==="annulé"){store.set("eug_cmd",null);location.hash="#/panier";return}
+    CMD_T=setTimeout(tic,4000)};CMD_T=setTimeout(tic,3000);return true}
+document.addEventListener("click",e=>{if(e.target.closest("[data-cmd-annuler]")){clearTimeout(CMD_T);store.set("eug_cmd",null);location.hash="#/panier";render(true)}});
 /* code de parrainage dans le panier */
 let codeEtat=null,codeT=null,codeFete=null;
 /* quelques confettis dorés, discrets, quand un code fonctionne */
@@ -548,7 +572,7 @@ async function loadRegler(token,q){
   if(ok&&reste>0)corps=`<p class="msg">Merci ! Votre paiement est en cours de validation. Vous recevez une confirmation par e-mail dans quelques minutes.</p>`;
   else if(reste<=0)corps=`<p class="msg">${d.statut==="Payée"?"Cette facture est réglée. Merci !":"Il n'y a rien à régler sur cette facture. Pour toute question, écrivez-nous à <a href=\"mailto:contact@eugceo.fr\">contact@eugceo.fr</a>."}</p>`;
   else corps=`<div class="devis-tot"><span>${n(d.avance)>0?"Reste à payer":"À payer"}</span><b>${eur2(reste)}</b></div>
-    <div><p class="eyebrow" style="margin-bottom:8px">Par carte bancaire</p><div class="actions"><button type="button" class="btn" data-regler="${esc(token)}">Payer ${eur2(reste)}</button></div><p class="note-s">Paiement sécurisé par carte bancaire, Apple Pay ou Google Pay.</p><div data-out-rg aria-live="polite"></div></div>
+    <div><p class="eyebrow" style="margin-bottom:8px">Par carte bancaire</p><div class="actions"><button type="button" class="btn" data-regler="${esc(token)}">Payer ${eur2(reste)}</button></div><p class="note-s">Paiement sécurisé par carte bancaire ou Apple Pay.</p><div data-out-rg aria-live="polite"></div></div>
     ${ib?`<div><p class="eyebrow" style="margin-bottom:8px">Ou par virement</p><p>Titulaire : ${esc(d.titulaire||"EUGCEO")}<br>IBAN : <b>${esc(ib)}</b>${d.bic?`<br>BIC : ${esc(d.bic)}`:""}<br>Référence à indiquer : <b>${esc(d.numero||"")}</b></p></div>`:""}`;
   main.innerHTML=`<section class="wrap pagehead" style="padding-bottom:24px"><p class="eyebrow">Facture ${esc(d.numero||"")}</p><h1>Régler votre facture</h1><p class="lead">${d.client?"Bonjour "+esc(d.client)+", v":"V"}oici le règlement de votre facture du ${dfr(d.date)}${d.designation?" : "+esc(d.designation):""}.</p></section>
   <section class="wrap"><div class="devis">
@@ -584,7 +608,7 @@ function render(keepScroll){
   if(att){document.title="EUGCEO · Bientôt";main.innerHTML=vAttente();document.body.dataset.r="attente";lastRoute="attente";footer();return}
   if(r==="regler"){document.title="Régler votre facture · EUGCEO";if(lastRoute!=="regler/"+arg+q){lastRoute="regler/"+arg+q;window.scrollTo(0,0);loadRegler(arg||"",q)}footer();return}
   if(r==="devis"){document.title="Votre devis · EUGCEO";if(lastRoute!=="devis/"+arg){lastRoute="devis/"+arg;window.scrollTo(0,0);loadDevis(arg||"")}footer();return}
-  main.innerHTML=r==="creation"?vCreation(arg):r==="merci"?vMerci(q):(ROUTES[r]||vAccueil)();
+  if(r==="panier"&&store.get("eug_cmd")&&attenteCommande()){}else main.innerHTML=r==="creation"?vCreation(arg):r==="merci"?vMerci(q):(ROUTES[r]||vAccueil)();
   if(r==="panier"){codeEtat=null;const g=document.getElementById("cartForm");if(g)totauxPanier(g)}
   document.body.dataset.r=(r==="creation"||ROUTES[r]||r==="merci")?(r||"accueil"):"accueil";armer();
   main.classList.toggle("nomargin",false);
@@ -653,7 +677,7 @@ document.addEventListener("submit",e=>{const rf=e.target.closest("#rvForm");if(r
   const g=e.target.closest("#dvAccept");if(g){e.preventDefault();accepterDevis(g);return}
   const af=e.target.closest("#attForm");if(af){e.preventDefault();inscrire(af);return}
   const cf=e.target.closest("#cartForm");if(cf){e.preventDefault();payer(cf)}});
-document.addEventListener("change",e=>{if(e.target.id==="f_liv"){store.set("eug_liv",e.target.value);const f=e.target.closest("form");const keep={};["nom","email","telephone","code"].forEach(k=>keep[k]=f.elements[k].value);const cg=!!(f.elements.cagnotte&&f.elements.cagnotte.checked);render(true);const g=document.getElementById("cartForm");if(g){["nom","email","telephone","code"].forEach(k=>g.elements[k].value=keep[k]);if(keep.code){const bx=g.querySelector("[data-promo]");if(bx)bx.hidden=false}if(keep.code)verifCode(g).then(()=>{if(cg&&g.elements.cagnotte){g.elements.cagnotte.checked=true;totauxPanier(g)}})}}
+document.addEventListener("change",e=>{if(e.target.id==="f_liv"){store.set("eug_liv",e.target.value);const f=e.target.closest("form");const keep={};["nom","email","telephone","code","ligne1","ligne2","cp","ville"].forEach(k=>keep[k]=f.elements[k]?f.elements[k].value:"");const cg=!!(f.elements.cagnotte&&f.elements.cagnotte.checked);render(true);const g=document.getElementById("cartForm");if(g){["nom","email","telephone","code","ligne1","ligne2","cp","ville"].forEach(k=>{if(g.elements[k])g.elements[k].value=keep[k]||""});if(keep.code){const bx=g.querySelector("[data-promo]");if(bx)bx.hidden=false}if(keep.code)verifCode(g).then(()=>{if(cg&&g.elements.cagnotte){g.elements.cagnotte.checked=true;totauxPanier(g)}})}}
   if(e.target.name==="cagnotte"&&e.target.closest("#cartForm"))totauxPanier(e.target.closest("#cartForm"))});
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.id==="rv_adr"){e.preventDefault();RV.adr=e.target.value;rdvGeo()}});
 document.addEventListener("input",e=>{if(e.target.id==="rv_adr"){RV.adr=e.target.value}const f=e.target.closest("#cartForm");if(f&&["code","email","nom","telephone"].includes(e.target.name)&&(e.target.name==="code"||f.elements.code.value)){clearTimeout(codeT);codeT=setTimeout(()=>verifCode(f),450)}});
