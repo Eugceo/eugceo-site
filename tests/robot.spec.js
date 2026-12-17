@@ -72,6 +72,7 @@ test("panier : livraison France, outre-mer et retrait", async ({ page }) => {
   await ouvrir(page, "panier", { panier: [{ id: "a18", qte: 1 }] });
   await expect(total(page)).toHaveText(prix("87,99"));
   await page.locator("#f_liv").selectOption("dom"); await expect(total(page)).toHaveText(prix("94,00"));
+  await expect(page.locator(".cart-total > div").filter({ hasText: "Livraison" })).toContainText("19,00");
   await page.locator("#f_liv").selectOption("retrait"); await expect(total(page)).toHaveText(prix("75,00"));
   await expect(page.locator("#cartForm")).toContainText("Cesson-Sévigné");
   await expect(page.locator("#f_ligne1")).toHaveCount(0);
