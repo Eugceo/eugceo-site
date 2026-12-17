@@ -413,7 +413,17 @@ function cartSet(c){mem=c;store.set("eug_panier",c);cartBadge()}
 function cartCount(){return cartGet().reduce((t,x)=>t+(x.qte||1),0)}
 function cartBadge(){const n=cartCount();document.querySelectorAll("[data-cart-count]").forEach(e=>{e.textContent=n?"("+n+")":"";})}
 function cartAdd(id){const c=cartGet();const p=P.find(x=>x.id===id);if(!p)return;const it=c.find(x=>x.id===id);const max=dispo(p)?Math.max(1,Number(p.disponible)||1):1;
-  if(it){if(it.qte<max)it.qte++}else c.push({id,qte:1});cartSet(c);location.hash="#/panier"}
+  const plein=!!it&&it.qte>=max;if(it){if(it.qte<max)it.qte++}else c.push({id,qte:1});cartSet(c);ajoutFenetre(p,plein)}
+/* après un ajout : continuer ses achats ou aller au panier */
+function ajoutFenetre(p,plein){
+  let d=document.getElementById("ajout");if(!d){d=document.createElement("dialog");d.id="ajout";d.className="ajout";d.setAttribute("aria-labelledby","ajoutT");document.body.appendChild(d);
+    d.addEventListener("click",e=>{if(e.target===d||e.target.closest("[data-aj=fermer]"))d.close();else if(e.target.closest("[data-aj=suite]")){d.close();location.hash="#/creations"}else if(e.target.closest("[data-aj=panier]")){d.close();location.hash="#/panier"}})}
+  const ph=photos(p)[0],pr=prix(p),n=cartCount();
+  d.innerHTML=`<div class="aj-in"><button type="button" class="aj-x" data-aj="fermer" aria-label="Fermer">×</button>
+    <p class="eyebrow" id="ajoutT">${plein?"Déjà dans votre panier":"Ajouté au panier"}</p>
+    <div class="aj-art">${ph?`<img src="${esc(media(ph))}" alt="">`:""}<div><b>${esc(titre(p))}</b>${pr!=null?`<span>${eur(pr)}</span>`:""}${plein?`<span>La quantité disponible est déjà dans votre panier.</span>`:""}</div></div>
+    <div class="aj-btns"><button type="button" class="btn" data-aj="panier">Voir mon panier (${n})</button><button type="button" class="btn ghost" data-aj="suite">Continuer mes achats</button></div></div>`;
+  if(d.showModal){if(!d.open)d.showModal()}else location.hash="#/panier"}
 function lignePanier(it){const p=P.find(x=>x.id===it.id);if(!p)return null;const pr=prix(p);if(pr==null)return null;const st=dispo(p)&&Number(p.disponible)>=it.qte;
   const pct=Number(B.acomptePct)||40;const ac=Math.round(pr*pct)/100;return{p,qte:it.qte,prix:pr,stock:st,maintenant:st?pr*it.qte:ac*it.qte,ac}}
 function vPanier(){
@@ -488,17 +498,19 @@ async function payer(f){
   }catch(_){if(w)try{w.close()}catch(_){}btn.disabled=false;show("Le paiement n'a pas pu démarrer. Réessayez dans un instant.",1)}
 }
 /* commande payée par lien Qonto : on attend la confirmation, puis la page de remerciement */
-let CMD_T=null;
+let CMD_T=null,CMD_TIC=null;
 function attenteCommande(){const c=store.get("eug_cmd");if(!c||!c.id)return false;
   if(Date.now()-(c.le||0)>3*3600e3){store.set("eug_cmd",null);return false}
   main.innerHTML=`<section class="wrap pagehead"><p class="eyebrow">Paiement</p><h1>Paiement en cours…</h1>
    <div class="lead prose"><p>Le paiement sécurisé s'est ouvert dans un nouvel onglet. Une fois votre paiement validé, cette page se met à jour toute seule et vous recevez un e-mail de confirmation.</p></div>
    <div class="actions" style="margin-top:24px;display:flex;gap:12px;flex-wrap:wrap"><a class="btn" href="${esc(c.url||"#")}" target="_blank" rel="noopener">Rouvrir le paiement</a><button type="button" class="btn ghost" data-cmd-annuler>Revenir au panier</button></div></section>`;
   window.scrollTo(0,0);clearTimeout(CMD_T);
-  const tic=async()=>{const k=store.get("eug_cmd");if(!k||k.id!==c.id)return;let st=null;try{const{data}=await sb.rpc("commande_statut",{p_id:c.id});st=data}catch(_){}
+  const tic=async()=>{const k=store.get("eug_cmd");if(!k||k.id!==c.id)return;clearTimeout(CMD_T);let st=null;try{await sb.functions.invoke("qonto-webhook",{body:{commande:c.id}})}catch(_){}try{const{data}=await sb.rpc("commande_statut",{p_id:c.id});st=data}catch(_){}
     if(st==="payé"){store.set("eug_cmd",null);cartSet([]);location.hash="#/merci";return}
     if(st==="expiré"||st==="annulé"){store.set("eug_cmd",null);location.hash="#/panier";return}
-    CMD_T=setTimeout(tic,4000)};CMD_T=setTimeout(tic,3000);return true}
+    CMD_T=setTimeout(tic,5000)};CMD_TIC=tic;CMD_T=setTimeout(tic,5000);return true}
+/* retour sur l'onglet après le paiement : on vérifie tout de suite */
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&CMD_TIC&&store.get("eug_cmd")){clearTimeout(CMD_T);CMD_T=setTimeout(CMD_TIC,300)}});
 document.addEventListener("click",e=>{if(e.target.closest("[data-cmd-annuler]")){clearTimeout(CMD_T);store.set("eug_cmd",null);location.hash="#/panier";render(true)}});
 /* code de parrainage dans le panier */
 let codeEtat=null,codeT=null,codeFete=null;
