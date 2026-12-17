@@ -18,7 +18,7 @@ const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(_){retu
 let C=Object.assign({},window.EUG_DEFAUT||{},store.get("eug_contenu")||{});
 let P=store.get("eug_catalogue")||[];
 let ready=false;
-let B={livraisonFR:12.99,livraisonDOM:16.99,acomptePct:40};
+let B={livraisonFR:12.99,livraisonDOM:19,acomptePct:40};
 try{const u=new URLSearchParams(location.search).get("apercu");if(u){store.set("eug_apercu",u);history.replaceState(null,"",location.pathname+location.hash)}}catch(_){}
 let AP=store.get("eug_apercu");let apOk=!!AP;
 const ferme=()=>!!(C.attente&&C.attente.ouvert===false)&&!apOk;
@@ -215,7 +215,7 @@ function vPrestations(){
   ${c.image||c.video?`<section class="sec"><div class="wrap">${visual(c)}</div></section>`:""}`;
 }
 /* ---------- prise de rendez-vous : prestation, lieu, jour, heure ---------- */
-const RDV_DEF={actif:true,ville:"Cesson-Sévigné",origine:[48.1211,-1.6036],prestations:[{nom:"Pose simple",duree:90},{nom:"Pose avec Layers",duree:120},{nom:"Pose de tissage",duree:120}],jours:{},fermes:[],pas:30,delaiH:24,horizonJ:45,marge:30,domicile:true,km:{tranche:5,prix:3,allerRetour:false,max:0}};
+const RDV_DEF={actif:true,ville:"Cesson-Sévigné",origine:[48.1211,-1.6036],prestations:[{nom:"Pose simple",duree:90},{nom:"Pose avec Layers",duree:150},{nom:"Pose de tissage",duree:240}],jours:{},fermes:[],pas:30,delaiH:24,horizonJ:45,marge:30,domicile:true,km:{tranche:5,prix:3,allerRetour:false,max:0}};
 function RC(){const c=Object.assign({},RDV_DEF,C.rdv||{});c.km=Object.assign({},RDV_DEF.km,(C.rdv||{}).km||{});return c}
 let RV={prest:null,lieu:"",adr:"",km:null,frais:null,geo:"",jour:"",heure:"",occ:null,voirPlus:false,envoye:null};
 const hm=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
@@ -260,7 +260,7 @@ function vRdv(){
     <button type="button" class="btn ghost" data-rv="nouveau">Faire une autre demande</button></div></section>`}
   const p=RV.prest!=null?prests[RV.prest]:null;
   const step=(n,t,body,on)=>`<div class="rv-step${on?"":" off"}"><h3><span>${n}</span>${t}</h3>${on?body:""}</div>`;
-  const s1=`<div class="rv-pills">${prests.map((x,i)=>`<button type="button" class="rv-pill" data-rv="prest" data-i="${i}" aria-pressed="${RV.prest===i}"><b>${esc(x.nom)}</b><span>environ ${esc(dureeTxt(Number(x.duree)))}</span></button>`).join("")}</div>`;
+  const s1=`<div class="rv-pills">${prests.map((x,i)=>`<button type="button" class="rv-pill" data-rv="prest" data-i="${i}" aria-pressed="${RV.prest===i}"><b>${esc(x.nom)}</b><span>à partir de ${esc(dureeTxt(Number(x.duree)))}</span></button>`).join("")}</div>`;
   const k=R.km;const s2=`<div class="rv-pills">
     <button type="button" class="rv-pill" data-rv="lieu" data-v="cesson" aria-pressed="${RV.lieu==="cesson"}"><b>À ${esc(R.ville)}</b><span>Adresse envoyée à la confirmation</span></button>
     ${R.domicile!==false?`<button type="button" class="rv-pill" data-rv="lieu" data-v="domicile" aria-pressed="${RV.lieu==="domicile"}"><b>Chez vous</b><span>${Number(k.forfait)>0?"Déplacement : "+esc(k.forfait)+" €":esc(k.prix)+" € par tranche de "+esc(k.tranche)+" km"+(k.allerRetour?" (aller-retour)":"")}</span></button>`:""}</div>
