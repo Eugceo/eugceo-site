@@ -22,7 +22,7 @@ let B={livraisonFR:12.99,livraisonDOM:19,acomptePct:40};
 try{const u=new URLSearchParams(location.search).get("apercu");if(u){store.set("eug_apercu",u);history.replaceState(null,"",location.pathname+location.hash)}}catch(_){}
 let AP=store.get("eug_apercu");let apOk=!!AP;
 const ferme=()=>!!(C.attente&&C.attente.ouvert===false)&&!apOk;
-const OUVERT_TJ=["legal","cgv","confidentialite","devis","merci","entretien","regler"];
+const OUVERT_TJ=["legal","cgv","confidentialite","devis","merci","entretien","regler","retractation"];
 
 async function load(){
   const [a,b,c,d]=await Promise.allSettled([sb.from("site_contenu").select("id,data"),AP?sb.rpc("catalogue_apercu",{p_code:AP}):sb.rpc("catalogue_public"),sb.rpc("reglages_boutique"),AP?sb.rpc("apercu_ok",{p_code:AP}):Promise.resolve({data:false})]);
@@ -595,8 +595,28 @@ async function payerAcompte(b){
   if(d&&d.url){location.href=d.url;return}
   b.disabled=false;if(out)out.innerHTML=`<p class="msg err">${d&&d.error==="non_configure"?"Le paiement en ligne n'est pas encore ouvert : nous vous contactons pour régler l'acompte.":d&&d.error==="deja"?"Cet acompte est déjà payé.":d&&d.error==="rien_a_payer"?"Il n'y a plus rien à régler sur ce devis.":"Le paiement n'a pas pu démarrer. Réessayez dans un instant."}</p>`;
 }
-const ROUTES={"":vAccueil,creations:vCreations,prestations:vPrestations,rendezvous:vRdv,maison:vMaison,entretien:vEntretien,contact:vContact,legal:()=>vLegal("legal"),cgv:()=>vLegal("cgv"),panier:vPanier,confidentialite:()=>vLegal("confidentialite")};
-const TITLES={panier:"Panier",merci:"Merci",cgv:"Conditions générales de vente",creations:"Créations",prestations:"Prestations",rendezvous:"Rendez-vous",maison:"La Maison",entretien:"Entretien",contact:"Contact",legal:"Mentions légales",confidentialite:"Confidentialité"};
+/* ---------- rétractation en ligne (obligatoire pour la vente à distance) ---------- */
+function vRetract(){return`<section class="wrap pagehead"><h1>Renoncer à une commande</h1><div class="lead prose"><p>Pour un achat à distance, vous avez 14 jours après la réception pour changer d'avis. Les créations réalisées sur mesure ou personnalisées à votre demande ne sont pas concernées. Le détail figure à l'article 8 des <a href="#/cgv">conditions générales de vente</a>.</p></div></section>
+  <section class="wrap"><div class="formcard"><form class="form" id="retForm" novalidate>
+    ${field("nom","Nom et prénom","text",{req:1,ac:"name"})}${field("email","E-mail de la commande","email",{req:1,ac:"email",max:200})}
+    ${field("commande","Numéro de commande, de facture ou de devis","text",{req:1,max:80,full:1,ph:"Il figure sur votre facture ou dans nos e-mails"})}
+    ${field("articles","Articles concernés (facultatif, sinon toute la commande)","text",{max:300,full:1})}
+    <div class="hp" aria-hidden="true"><label>Ne pas remplir<input name="site_web" tabindex="-1" autocomplete="off"></label></div>
+    <div class="full"><button class="btn" type="submit">Confirmer la rétractation</button></div>
+    <p class="note-s full" style="margin:0">Un accusé de réception vous est envoyé aussitôt par e-mail.</p>
+    <div class="full" data-out aria-live="polite"></div></form></div></section>`}
+async function retracter(f){
+  const out=f.querySelector("[data-out]"),btn=f.querySelector("button[type=submit]");const show=(t,e)=>{out.innerHTML=`<p class="msg${e?" err":""}">${esc(t)}</p>`};
+  const v=n=>String((f.elements[n]||{}).value||"").trim();
+  if(v("nom").length<2)return show("Indiquez votre nom.",1);
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v("email")))return show("L'adresse e-mail semble incomplète.",1);
+  if(v("commande").length<2)return show("Indiquez votre numéro de commande, de facture ou de devis. Si vous ne l'avez pas, indiquez la date de la commande.",1);
+  btn.disabled=true;const mel=((C.contact||{}).email||"contact@eugceo.fr");let d=null,code="";
+  try{const r=await sb.functions.invoke("retractation",{body:{nom:v("nom"),email:v("email"),commande:v("commande"),articles:v("articles"),site_web:v("site_web")}});d=r.data;if(r.error){try{code=(await r.error.context.json()).error||""}catch(_){}}}catch(_){}
+  if(!d||!d.ok){btn.disabled=false;return show(code==="trop"?"Plusieurs demandes ont déjà été reçues. Écrivez-nous à "+mel+" : votre e-mail vaut aussi rétractation.":"L'envoi n'a pas fonctionné. Réessayez, ou écrivez-nous à "+mel+" : votre e-mail vaut aussi rétractation.",1)}
+  f.reset();show("Votre rétractation a bien été enregistrée"+(d.quand?" le "+d.quand:"")+". "+(d.accuse?"Un accusé de réception vient de vous être envoyé par e-mail.":"L'accusé de réception n'a pas pu partir par e-mail : faites une capture de cet écran, nous vous écrivons rapidement."))}
+const ROUTES={"":vAccueil,retractation:vRetract,creations:vCreations,prestations:vPrestations,rendezvous:vRdv,maison:vMaison,entretien:vEntretien,contact:vContact,legal:()=>vLegal("legal"),cgv:()=>vLegal("cgv"),panier:vPanier,confidentialite:()=>vLegal("confidentialite")};
+const TITLES={retractation:"Renoncer à une commande",panier:"Panier",merci:"Merci",cgv:"Conditions générales de vente",creations:"Créations",prestations:"Prestations",rendezvous:"Rendez-vous",maison:"La Maison",entretien:"Entretien",contact:"Contact",legal:"Mentions légales",confidentialite:"Confidentialité"};
 let lastRoute=null;
 function render(keepScroll){
   const full=decodeURIComponent(location.hash.replace(/^#\/?/,""));const q=full.includes("?")?full.slice(full.indexOf("?")+1):"";const h=full.split("?")[0];const [r,arg]=h.split("/");
@@ -676,6 +696,7 @@ document.addEventListener("click",e=>{
 document.addEventListener("submit",e=>{const rf=e.target.closest("#rvForm");if(rf){e.preventDefault();rdvEnvoyer(rf);return}const f=e.target.closest("form[data-kind]");if(f){e.preventDefault();submit(f);return}
   const g=e.target.closest("#dvAccept");if(g){e.preventDefault();accepterDevis(g);return}
   const af=e.target.closest("#attForm");if(af){e.preventDefault();inscrire(af);return}
+  const tf=e.target.closest("#retForm");if(tf){e.preventDefault();retracter(tf);return}
   const cf=e.target.closest("#cartForm");if(cf){e.preventDefault();payer(cf)}});
 document.addEventListener("change",e=>{if(e.target.id==="f_liv"){store.set("eug_liv",e.target.value);const f=e.target.closest("form");const keep={};["nom","email","telephone","code","ligne1","ligne2","cp","ville"].forEach(k=>keep[k]=f.elements[k]?f.elements[k].value:"");const cg=!!(f.elements.cagnotte&&f.elements.cagnotte.checked);render(true);const g=document.getElementById("cartForm");if(g){["nom","email","telephone","code","ligne1","ligne2","cp","ville"].forEach(k=>{if(g.elements[k])g.elements[k].value=keep[k]||""});if(keep.code){const bx=g.querySelector("[data-promo]");if(bx)bx.hidden=false}if(keep.code)verifCode(g).then(()=>{if(cg&&g.elements.cagnotte){g.elements.cagnotte.checked=true;totauxPanier(g)}})}}
   if(e.target.name==="cagnotte"&&e.target.closest("#cartForm"))totauxPanier(e.target.closest("#cartForm"))});
