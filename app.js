@@ -178,7 +178,7 @@ function vCreations(){
 }
 function vCreation(id){
   const p=P.find(x=>x.id===id);
-  if(!p)return`<section class="wrap pagehead"><p class="eyebrow">Créations</p><h1>Cette création n'est plus en ligne</h1><p class="lead">Elle a peut-être trouvé preneuse. Découvre les autres pièces.</p><div class="actions" style="margin-top:28px"><a class="btn" href="#/creations">Voir les créations</a></div></section>`;
+  if(!p)return`<section class="wrap pagehead"><p class="eyebrow">Créations</p><h1>Cette création n'est plus en ligne</h1><p class="lead">Elle a peut-être trouvé preneuse. Découvrez les autres pièces.</p><div class="actions" style="margin-top:28px"><a class="btn" href="#/creations">Voir les créations</a></div></section>`;
   const s=p.site||{};const ph=photos(p);const items=ph.concat(s.video?[s.video]:[]);const pr=prix(p);const t=titre(p);
   const specs=[["Modèle",p.modele],["Type",p.construction],["Lace",[p.lace_taille,p.lace_qualite].filter(Boolean).join(" · ")],["Longueur",p.longueur?p.longueur+" pouces":""],["Densité",densite(p)],["Cheveux",p.cheveux],["Couleur",p.couleur]].filter(x=>x[1]);
   const notes=(C.creations||{}).sections||[];
@@ -436,8 +436,8 @@ function vPanier(){
     <div class="fld full"><label for="f_liv">Livraison</label><select id="f_liv" name="livraison">
       <option value="fr"${liv==="fr"?" selected":""}>France métropolitaine · ${eur2(B.livraisonFR)}</option>
       <option value="dom"${liv==="dom"?" selected":""}>Outre-mer (Guadeloupe, Martinique, Guyane, La Réunion, Mayotte) · ${eur2(B.livraisonDOM)}</option>
-      <option value="retrait"${liv==="retrait"?" selected":""}>Retrait sur rendez-vous à Rennes · gratuit</option></select></div>
-    ${liv==="retrait"?`<p class="note-s full" style="margin:-6px 0 0;color:#9b7c2e">Retrait en main propre uniquement, sur rendez-vous à Rennes : rien ne vous sera envoyé par la poste. Pour être livrée, choisissez une livraison ci-dessus.</p>`:""}
+      <option value="retrait"${liv==="retrait"?" selected":""}>Retrait sur rendez-vous à Cesson-Sévigné · gratuit</option></select></div>
+    ${liv==="retrait"?`<p class="note-s full" style="margin:-6px 0 0;color:#9b7c2e">Retrait en main propre uniquement, sur rendez-vous à Cesson-Sévigné. L'adresse exacte vous est communiquée après la commande ; rien ne vous sera envoyé par la poste. Pour être livrée, choisissez une livraison ci-dessus.</p>`:""}
     ${field("nom","Nom et prénom","text",{req:1,ac:"name"})}${field("email","E-mail","email",{req:1,ac:"email"})}
     ${field("telephone","Téléphone","tel",{req:1,ac:"tel",max:30})}
     ${liv==="retrait"?"":`${field("ligne1","Adresse de livraison","text",{req:1,ac:"address-line1",max:200,full:1})}${field("ligne2","Complément d'adresse (facultatif)","text",{ac:"address-line2",max:200,full:1,ph:"Bâtiment, étage, résidence…"})}${field("cp","Code postal","text",{req:1,ac:"postal-code",max:10})}${field("ville","Ville","text",{req:1,ac:"address-level2",max:100})}`}
