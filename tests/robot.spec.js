@@ -16,7 +16,7 @@ async function ouvrir(page, route = "", { ferme = false, statut = ["en_attente"]
     const q = r.request(), u = new URL(q.url()), rep = (b) => r.fulfill({ status: 200, headers: H, body: JSON.stringify(b) });
     if (q.method() === "OPTIONS") return r.fulfill({ status: 200, headers: H, body: "" });
     const f = u.pathname.split("/").pop();
-    if (f === "site_contenu") return rep([{ id: "attente", data: { ouvert: !ferme, titre: "La Maison ouvre bientôt", texte: "" } }, { id: "rdv", data: { actif: true, ville: "Cesson-Sévigné", prestations: [{ nom: "Pose simple", duree: 90 }, { nom: "Pose de tissage", duree: 240 }], jours: HEURES, fermes: [], pas: 120, delaiH: 24, horizonJ: 45, marge: 30, domicile: true, km: { forfait: 20 } } }]);
+    if (f === "site_contenu") return rep([{ id: "attente", data: { ouvert: !ferme, titre: "La Maison ouvre bientôt", texte: "" } }, { id: "rdv", data: { actif: true, ville: "Cesson-Sévigné", prestations: [{ nom: "Pose simple", duree: 90, bloc: 180 }, { nom: "Pose de tissage", duree: 240, bloc: 240, heures: ["10:00", "14:00"] }], jours: HEURES, fermes: [], pas: 120, delaiH: 24, horizonJ: 45, marge: 30, domicile: true, km: { forfait: 20 } } }]);
     if (f === "catalogue_public") return rep(ferme ? [] : CATALOGUE);
     if (f === "reglages_boutique") return rep(REGLAGES);
     if (f === "rdv_occupes") return rep([]);
@@ -24,7 +24,7 @@ async function ouvrir(page, route = "", { ferme = false, statut = ["en_attente"]
     if (f === "commande_statut") return rep(statut[Math.min(n++, statut.length - 1)]);
     const corps = q.postDataJSON();
     env.envois.push({ f, corps });
-    if (f === "paiement-creer") return rep({ url: "http://127.0.0.1:8123/robots.txt", suivi: "qonto_00000000-0000-0000-0000-000000000000" });
+    if (f === "paiement-creer" || f === "rdv-reserver") return rep({ url: "http://127.0.0.1:8123/robots.txt", suivi: "qonto_00000000-0000-0000-0000-000000000000" });
     if (f === "retractation") return rep({ ok: true, accuse: true, quand: "17 décembre 2026 à 18 h 37" });
     if (["demandes", "qonto-webhook", "notifier-rdv"].includes(f)) return rep({ ok: true });
     env.inconnus.push(f); return rep(null);
@@ -127,13 +127,17 @@ test("rendez-vous : de la prestation à l'envoi", async ({ page }) => {
   await page.locator('[data-rv="prest"]').nth(1).click();
   await page.locator('[data-rv="lieu"][data-v="cesson"]').click();
   await page.locator('[data-rv="jour"]').nth(2).click();
-  await expect(page.locator('[data-rv="heure"]')).toHaveText(["10 h 00", "12 h 00", "14 h 00"]);
+  await expect(page.locator('[data-rv="heure"]')).toHaveText(["10 h 00", "14 h 00"]); // tissage : 10 h ou 14 h seulement
   await page.locator('[data-rv="heure"]').first().click();
   await page.fill("#f_nom", "Cliente Robot"); await page.fill("#f_telephone", "0600000000");
   await page.locator('#rvForm input[name="ok"]').check();
   await page.getByRole("button", { name: "Demander ce rendez-vous" }).click();
+  await expect(page.locator("#rvForm .msg.err")).toContainText("ambiance");
+  await page.locator('[data-rv="ambiance"]').nth(2).click();
+  await expect(page.locator("#f_nom")).toHaveValue("Cliente Robot"); // le choix ne vide pas le formulaire
+  await page.getByRole("button", { name: "Demander ce rendez-vous" }).click();
   await expect(page.locator("#main")).toContainText("Demande envoyée"); // prestation sans prix en ligne : pas d'acompte
-  expect(env.envois.find((x) => x.f === "demandes").corps.data).toMatchObject({ type: "rdv", prestation: "Pose de tissage", duree: 240, lieu: "cesson" });
+  expect(env.envois.find((x) => x.f === "demandes").corps.data).toMatchObject({ type: "rdv", prestation: "Pose de tissage", duree: 240, lieu: "cesson", ambiance: "Un petit Papotin" });
 });
 
 test("rendez-vous : acompte de 40 % payé en ligne", async ({ page }) => {
@@ -143,17 +147,19 @@ test("rendez-vous : acompte de 40 % payé en ligne", async ({ page }) => {
   await page.locator('[data-rv="jour"]').nth(2).click();
   await page.locator('[data-rv="heure"]').first().click();
   await expect(page.locator("#rvForm .rv-recap")).toContainText("acompte à payer maintenant : 14,00");
-  await page.fill("#f_nom", "Cliente Robot"); await page.fill("#f_telephone", "0600000000");
+  await expect(page.locator('[data-rv="heure"]')).toHaveText(["10 h 00", "12 h 00", "14 h 00"]); // pose : 3 h bloquées, la dernière à 14 h
+  await page.fill("#f_nom", "Cliente Robot"); await page.fill("#f_telephone", "0600000000"); await page.fill("#f_email", "robot@example.com");
+  await page.locator('[data-rv="ambiance"]').first().click();
   await page.locator('#rvForm input[name="ok"]').check();
   const bouton = page.getByRole("button", { name: /Payer l'acompte de 14,00.€ et réserver/ });
   await bouton.click();
   await expect(page.locator("#rvForm .msg.err")).toContainText("conditions");
-  expect(env.envois.filter((x) => x.f === "paiement-creer")).toHaveLength(0);
+  expect(env.envois.filter((x) => x.f === "rdv-reserver")).toHaveLength(0);
   await page.locator('#rvForm input[name="cgv"]').check();
   await bouton.click();
   await expect(page.locator("#main")).toContainText("Paiement en cours", { timeout: 15000 });
-  const envoi = env.envois.find((x) => x.f === "paiement-creer").corps;
-  expect(envoi).toMatchObject({ type: "rdv", rdv: { prestation: "Pose simple", lieu: "cesson", nom: "Cliente Robot" } });
+  const envoi = env.envois.find((x) => x.f === "rdv-reserver").corps;
+  expect(envoi).toMatchObject({ rdv: { prestation: "Pose simple", lieu: "cesson", nom: "Cliente Robot", ambiance: "Rendez-vous silencieux" } });
   expect(env.envois.filter((x) => x.f === "demandes")).toHaveLength(0); // le rendez-vous est créé par le serveur, pas par la page
   await expect(page.locator("#main")).toContainText("Acompte reçu", { timeout: 20000 });
   expect(env.erreurs).toEqual([]);

@@ -546,3 +546,6 @@ body.apercu .hd::after{background:var(--ink)}
 .aj-btns{display:flex;flex-direction:column;gap:10px}
 .aj-btns .btn{width:100%;padding:0 16px;letter-spacing:.18em}
 @media (max-width:560px){.ajout{width:100%;max-width:100%;margin:auto 0 0}.aj-in{padding-bottom:calc(28px + env(safe-area-inset-bottom))}}
+.rv-amb{display:flex;flex-direction:column;gap:10px}.rv-ambq{margin:0;font-size:15px}
+.rv-amb .rv-pills{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.rv-amb.err .rv-pill{border-color:#b3261e}

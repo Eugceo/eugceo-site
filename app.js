@@ -218,6 +218,7 @@ function vPrestations(){
 /* ---------- prise de rendez-vous : prestation, lieu, jour, heure ---------- */
 const RDV_DEF={actif:true,ville:"Cesson-Sévigné",origine:[48.1211,-1.6036],prestations:[{nom:"Pose simple",duree:90},{nom:"Pose avec Layers",duree:150},{nom:"Pose de tissage",duree:240}],jours:{},fermes:[],pas:30,delaiH:24,horizonJ:45,marge:30,domicile:true,km:{tranche:5,prix:3,allerRetour:false,max:0}};
 function RC(){const c=Object.assign({},RDV_DEF,C.rdv||{});c.km=Object.assign({},RDV_DEF.km,(C.rdv||{}).km||{});return c}
+const AMBIANCES=[["Rendez-vous silencieux","Rendez-vous silencieux","Un moment calme, rien que pour vous"],["Rendez-vous en musique","En musique","Votre playlist ou la nôtre"],["Un petit Papotin","Un petit Papotin","Papotage et potins, en toute complicité"]];
 let RV={prest:null,lieu:"",adr:"",km:null,frais:null,geo:"",jour:"",heure:"",occ:null,voirPlus:false,envoye:null};
 const hm=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
 const mn=s=>{const[a,b]=String(s||"0:0").split(":");return Number(a)*60+Number(b||0)};
@@ -225,17 +226,19 @@ const dureeTxt=m=>{const h=Math.floor(m/60),r=m%60;return h?(h+" h"+(r?" "+Strin
 const isoJour=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const jourTxt=s=>new Date(s+"T12:00:00").toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});
 async function rdvCharger(){const[o,t]=await Promise.all([sb.rpc("rdv_occupes"),RV.tarifs?Promise.resolve({data:RV.tarifs}):sb.rpc("rdv_tarifs")]);RV.occ=o.error?[]:(o.data||[]);RV.tarifs=t&&t.data||{};if(location.hash.startsWith("#/rendezvous"))render(true)}
-function rdvCreneaux(jour,duree){
+function rdvCreneaux(jour,P){
+  const duree=Number(P.bloc)||Number(P.duree)||60,fixes=Array.isArray(P.heures)?P.heures.filter(h=>/^\d{2}:\d{2}$/.test(h)):[];
   const c=RC();if((c.fermes||[]).includes(jour))return[];
   const wd=new Date(jour+"T12:00:00").getDay()||7;const plages=(c.jours||{})[wd]||[];
   const limite=Date.now()+Number(c.delaiH||0)*3600e3;const pas=Number(c.pas)||30,marge=Number(c.marge)||0;
   const occ=(RV.occ||[]).filter(o=>o.jour===jour).map(o=>[mn(o.heure),mn(o.heure)+Number(o.duree||60)]);
   const out=[];
   for(const p of plages){if(!p||!p[0]||!p[1])continue;const a=mn(p[0]),b=mn(p[1]);
-    for(let t=a;t+duree<=b;t+=pas){if(new Date(jour+"T"+hm(t)+":00").getTime()<limite)continue;
+    const essais=fixes.length?fixes.map(mn).filter(t=>t>=a):[];if(!fixes.length)for(let t=a;t+duree<=b;t+=pas)essais.push(t);
+    for(const t of essais){if(t+duree>b||out.includes(hm(t)))continue;if(new Date(jour+"T"+hm(t)+":00").getTime()<limite)continue;
       if(occ.some(([s,e])=>t<e+marge&&t+duree+marge>s))continue;out.push(hm(t))}}
-  return out}
-function rdvJours(duree){const c=RC();const out=[];const d=new Date();for(let i=0;i<(Number(c.horizonJ)||45);i++){const s=isoJour(d);const cr=rdvCreneaux(s,duree);if(cr.length)out.push([s,cr.length]);d.setDate(d.getDate()+1)}return out}
+  return out.sort()}
+function rdvJours(P){const c=RC();const out=[];const d=new Date();for(let i=0;i<(Number(c.horizonJ)||45);i++){const s=isoJour(d);const cr=rdvCreneaux(s,P);if(cr.length)out.push([s,cr.length]);d.setDate(d.getDate()+1)}return out}
 function rdvFrais(km){const k=RC().km;if(Number(k.forfait)>0)return Number(k.forfait);const dist=k.allerRetour?km*2:km;return Math.ceil(dist/(Number(k.tranche)||5))*(Number(k.prix)||0)}
 async function rdvGeo(){
   const adr=RV.adr.trim();if(adr.length<6){RV.geo="Indiquez l'adresse complète (numéro, rue, code postal, ville).";RV.km=null;RV.frais=null;render(true);return}
@@ -257,7 +260,7 @@ function vRdv(){
   if(!ouvert)return`${intro}<section class="wrap"><div class="formcard">${form("rdv")}</div></section>${blocks(c.sections)?`<section class="sec"><div class="wrap">${blocks(c.sections)}</div></section>`:""}`;
   if(RV.envoye){const e=RV.envoye;return`${intro}<section class="wrap"><div class="formcard rdv-ok"><p class="eyebrow">${e.acompte?"Acompte reçu":"Demande envoyée"}</p><h3>Merci ${esc(e.prenom)}</h3>
     <p>${e.acompte?"Votre acompte est bien reçu pour":"Vous avez demandé"} : <b>${esc(e.prest)}</b>, ${esc(jourTxt(e.jour))} à ${esc(e.heure.replace(":"," h "))}${e.lieu==="domicile"?", chez vous":", à "+esc(R.ville)}.</p>
-    <p>Nous vous confirmons ce rendez-vous rapidement, par WhatsApp ou par e-mail.${e.lieu==="domicile"?"":" L'adresse exacte vous sera envoyée avec la confirmation."}${e.acompte?" Un e-mail récapitulatif vous a été envoyé.":""}</p>
+    <p>${e.acompte?"La confirmation de votre rendez-vous vous est envoyée par e-mail dans quelques instants"+(e.lieu==="domicile"?".":", avec l'adresse exacte."):"Nous vous confirmons ce rendez-vous rapidement, par WhatsApp ou par e-mail."+(e.lieu==="domicile"?"":" L'adresse exacte vous sera envoyée avec la confirmation.")}</p>
     <button type="button" class="btn ghost" data-rv="nouveau">Faire une autre demande</button></div></section>`}
   const p=RV.prest!=null?prests[RV.prest]:null;
   const step=(n,t,body,on)=>`<div class="rv-step${on?"":" off"}"><h3><span>${n}</span>${t}</h3>${on?body:""}</div>`;
@@ -268,13 +271,14 @@ function vRdv(){
     ${RV.lieu==="domicile"?`<div class="rv-adr"><div class="fld"><label for="rv_adr">Votre adresse</label><input id="rv_adr" autocomplete="street-address" maxlength="200" value="${esc(RV.adr)}" placeholder="Numéro, rue, code postal, ville"></div><button type="button" class="btn ghost" data-rv="geo">Calculer</button></div>
     ${RV.geo?`<p class="note-s rv-msg">${esc(RV.geo)}</p>`:""}${RV.km!=null?`<p class="rv-frais">Environ <b>${RV.km} km</b> depuis ${esc(R.ville)} · frais de déplacement <b>${RV.frais} €</b><br><span>Estimation : le montant exact est confirmé avec le rendez-vous.</span></p>`:""}`:""}`;
   const lieuOk=RV.lieu==="cesson"||(RV.lieu==="domicile"&&RV.km!=null);
-  let s3="";if(p&&lieuOk){const js=rdvJours(Number(p.duree));const vis=RV.voirPlus?js:js.slice(0,10);
+  let s3="";if(p&&lieuOk){const js=rdvJours(p);const vis=RV.voirPlus?js:js.slice(0,10);
     s3=js.length?`<div class="rv-days">${vis.map(([d,nb])=>{const dt=new Date(d+"T12:00:00");return`<button type="button" class="rv-day" data-rv="jour" data-v="${d}" aria-pressed="${RV.jour===d}"><span>${dt.toLocaleDateString("fr-FR",{weekday:"short"})}</span><b>${dt.getDate()}</b><span>${dt.toLocaleDateString("fr-FR",{month:"short"})}</span></button>`}).join("")}</div>${js.length>vis.length?`<button type="button" class="linkbtn rv-plus" data-rv="plus">Voir d'autres dates</button>`:""}`
       :`<p class="note-s">Plus de créneau libre pour cette prestation dans les semaines à venir. Écrivez-nous depuis la page <a href="#/contact">Contact</a>.</p>`}
-  let s4="";if(p&&lieuOk&&RV.jour){const cr=rdvCreneaux(RV.jour,Number(p.duree));s4=`<p class="rv-jour">${esc(jourTxt(RV.jour))}</p><div class="rv-slots">${cr.map(h=>`<button type="button" class="rv-slot" data-rv="heure" data-v="${h}" aria-pressed="${RV.heure===h}">${h.replace(":"," h ")}</button>`).join("")||`<p class="note-s">Ce jour n'a plus de créneau libre.</p>`}</div>`}
+  let s4="";if(p&&lieuOk&&RV.jour){const cr=rdvCreneaux(RV.jour,p);s4=`<p class="rv-jour">${esc(jourTxt(RV.jour))}</p><div class="rv-slots">${cr.map(h=>`<button type="button" class="rv-slot" data-rv="heure" data-v="${h}" aria-pressed="${RV.heure===h}">${h.replace(":"," h ")}</button>`).join("")||`<p class="note-s">Ce jour n'a plus de créneau libre.</p>`}</div>`}
   const pret=p&&lieuOk&&RV.jour&&RV.heure;
   const s5=`<form class="form rv-form" id="rvForm" novalidate>
     ${field("nom","Nom et prénom","text",{req:1,ac:"name"})}${field("telephone","Téléphone (WhatsApp de préférence)","tel",{ac:"tel",max:30,req:1})}${field("email","E-mail","email",{ac:"email"})}
+    <div class="full rv-amb"><p class="rv-ambq">Comment aimez-vous vivre ce moment ?</p><div class="rv-pills">${AMBIANCES.map(([v,l,s])=>`<button type="button" class="rv-pill" data-rv="ambiance" data-v="${esc(v)}" aria-pressed="${RV.ambiance===v}"><b>${esc(l)}</b><span>${esc(s)}</span></button>`).join("")}</div></div>
     ${field("message","Un détail à nous dire ? (facultatif)","textarea",{full:1})}
     <div class="hp" aria-hidden="true"><label>Ne pas remplir<input name="site_web" tabindex="-1" autocomplete="off"></label></div>
     <p class="rv-recap full">${p?`<b>${esc(p.nom)}</b> · ${esc(jourTxt(RV.jour))} à ${esc((RV.heure||"").replace(":"," h "))} · ${RV.lieu==="domicile"?"chez vous ("+RV.frais+" € de déplacement)":"à "+esc(R.ville)}`:""}${p&&rvAcompte(p)?`<br>Prix : ${eur2(rvPrix(p))}${RV.lieu==="domicile"?" déplacement compris":""} · <b>acompte à payer maintenant : ${eur2(rvAcompte(p))}</b>, déduit le jour du rendez-vous`:""}</p>
@@ -299,6 +303,7 @@ function rdvClic(b){const a=b.dataset.rv;
   else if(a==="jour"){RV.jour=b.dataset.v;RV.heure=""}
   else if(a==="heure"){RV.heure=b.dataset.v;render(true);setTimeout(()=>{const f=document.getElementById("rvForm");if(f)f.scrollIntoView({behavior:"smooth",block:"start"})},60);return}
   else if(a==="plus"){RV.voirPlus=true}
+  else if(a==="ambiance"){RV.ambiance=b.dataset.v;document.querySelectorAll('[data-rv="ambiance"]').forEach(x=>x.setAttribute("aria-pressed",String(x===b)));const z=b.closest(".rv-amb");if(z)z.classList.remove("err");return}
   else if(a==="nouveau"){RV={prest:null,lieu:"",adr:"",km:null,frais:null,geo:"",jour:"",heure:"",occ:null,voirPlus:false,envoye:null}}
   render(true)}
 async function rdvEnvoyer(f){
@@ -308,14 +313,16 @@ async function rdvEnvoyer(f){
   if(nom.length<2)return show("Indiquez votre nom.",1);
   if(tel.replace(/\D/g,"").length<9)return show("Indiquez un numéro de téléphone complet : c'est par là que nous confirmons.",1);
   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return show("L'adresse e-mail semble incomplète.",1);
+  if(!RV.ambiance){const z=f.querySelector(".rv-amb");if(z){z.classList.add("err");z.scrollIntoView({behavior:"smooth",block:"center"})}return show("Choisissez l'ambiance de votre rendez-vous.",1)}
+  if(rvAcompte(p)&&!email)return show("Indiquez votre e-mail : la confirmation de votre rendez-vous vous y est envoyée.",1);
   if(!f.elements.ok.checked)return show("Cochez la case d'accord pour que nous puissions organiser le rendez-vous.",1);
   if(rvAcompte(p)&&!(f.elements.cgv&&f.elements.cgv.checked))return show("Cochez la case pour accepter les conditions de l'acompte.",1);
   btn.disabled=true;await rdvCharger();
-  if(!rdvCreneaux(RV.jour,Number(p.duree)).includes(RV.heure)){btn.disabled=false;RV.heure="";render(true);return}
+  if(!rdvCreneaux(RV.jour,p).includes(RV.heure)){btn.disabled=false;RV.heure="";render(true);return}
   if(rvAcompte(p))return rdvPayer(f,p,{nom,email,telephone:tel,message:v("message")},show,btn);
   const id=(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));
   const data={type:"rdv",nom,email,telephone:tel,message:v("message"),statut:"Nouvelle",envoyeLe:new Date().toISOString(),page:"#/rendezvous",
-    prestation:p.nom,duree:Number(p.duree),date:RV.jour,heure:RV.heure,lieu:RV.lieu,rdvStatut:"À confirmer",
+    prestation:p.nom,duree:Number(p.duree),bloc:Number(p.bloc)||Number(p.duree),date:RV.jour,heure:RV.heure,lieu:RV.lieu,ambiance:RV.ambiance,rdvStatut:"À confirmer",
     ...(RV.lieu==="domicile"?{adresseCliente:RV.adr,kmEstime:RV.km,fraisDeplacement:RV.frais}:{})};
   const{error}=await sb.from("demandes").insert({id,data});btn.disabled=false;
   if(error)return show("L'envoi n'a pas fonctionné. Réessayez, ou écrivez-nous à "+((C.contact||{}).email||"contact@eugceo.fr")+".",1);
@@ -328,13 +335,14 @@ function rvAcompte(p){const x=rvPrix(p);return x>0?Math.round(x*(Number(B.acompt
 async function rdvPayer(f,p,cl,show,btn){
   show("Ouverture du paiement sécurisé…");let w=null;try{w=window.open("","_blank")}catch(_){}
   if(w)try{w.document.write('<p style="font:16px system-ui;padding:40px;text-align:center">Ouverture du paiement sécurisé…</p>')}catch(_){}
-  try{const{data,error}=await sb.functions.invoke("paiement-creer",{body:{type:"rdv",rdv:{...cl,prestation:p.nom,date:RV.jour,heure:RV.heure,lieu:RV.lieu,
+  try{const{data,error}=await sb.functions.invoke("rdv-reserver",{body:{rdv:{...cl,ambiance:RV.ambiance,prestation:p.nom,date:RV.jour,heure:RV.heure,lieu:RV.lieu,
       ...(RV.lieu==="domicile"?{adresse:RV.adr,km:RV.km}:{})}}});
     let d=data;if(error){try{d=await error.context.json()}catch(_){d={}}}
     if(d&&d.url){const e={id:d.suivi||"",url:d.url,le:Date.now(),prenom:cl.nom.split(" ")[0],prest:p.nom,jour:RV.jour,heure:RV.heure,lieu:RV.lieu,acompte:d.acompte};store.set("eug_rdv",e);
       if(w){try{w.location.href=d.url}catch(_){location.href=d.url;return}RV.occ=null;attenteRdv();return}location.href=d.url;return}
     if(w)try{w.close()}catch(_){}btn.disabled=false;
     if(d&&d.error==="indisponible"){RV.heure="";RV.occ=null;await rdvCharger();return show("Ce créneau vient d'être pris. Choisissez une autre heure.",1)}
+    if(d&&d.error==="paiement_indisponible")return show("Le paiement en ligne est momentanément indisponible. Réessayez dans quelques minutes, ou écrivez-nous.",1);
     if(d&&d.error==="sans_prix")return show("La réservation en ligne de cette prestation n'est pas encore ouverte. Écrivez-nous depuis la page Contact.",1);
     show("Le paiement n'a pas pu démarrer. Réessayez dans un instant, ou écrivez-nous.",1)}
   catch(_){if(w)try{w.close()}catch(_){}btn.disabled=false;show("Le paiement n'a pas pu démarrer. Réessayez dans un instant.",1)}}
