@@ -20,6 +20,7 @@ async function ouvrir(page, route = "", { ferme = false, statut = ["en_attente"]
     if (f === "catalogue_public") return rep(ferme ? [] : CATALOGUE);
     if (f === "reglages_boutique") return rep(REGLAGES);
     if (f === "rdv_occupes") return rep([]);
+    if (f === "rdv_tarifs") return rep({ "Pose simple": 35 });
     if (f === "commande_statut") return rep(statut[Math.min(n++, statut.length - 1)]);
     const corps = q.postDataJSON();
     env.envois.push({ f, corps });
@@ -131,6 +132,30 @@ test("rendez-vous : de la prestation à l'envoi", async ({ page }) => {
   await page.fill("#f_nom", "Cliente Robot"); await page.fill("#f_telephone", "0600000000");
   await page.locator('#rvForm input[name="ok"]').check();
   await page.getByRole("button", { name: "Demander ce rendez-vous" }).click();
-  await expect(page.locator("#main")).toContainText("pas encore confirmé");
+  await expect(page.locator("#main")).toContainText("Demande envoyée"); // prestation sans prix en ligne : pas d'acompte
   expect(env.envois.find((x) => x.f === "demandes").corps.data).toMatchObject({ type: "rdv", prestation: "Pose de tissage", duree: 240, lieu: "cesson" });
 });
+
+test("rendez-vous : acompte de 40 % payé en ligne", async ({ page }) => {
+  const env = await ouvrir(page, "rendezvous", { statut: ["en_attente", "payé"] });
+  await page.locator('[data-rv="prest"]').first().click();
+  await page.locator('[data-rv="lieu"][data-v="cesson"]').click();
+  await page.locator('[data-rv="jour"]').nth(2).click();
+  await page.locator('[data-rv="heure"]').first().click();
+  await expect(page.locator("#rvForm .rv-recap")).toContainText("acompte à payer maintenant : 14,00");
+  await page.fill("#f_nom", "Cliente Robot"); await page.fill("#f_telephone", "0600000000");
+  await page.locator('#rvForm input[name="ok"]').check();
+  const bouton = page.getByRole("button", { name: /Payer l'acompte de 14,00.€ et réserver/ });
+  await bouton.click();
+  await expect(page.locator("#rvForm .msg.err")).toContainText("conditions");
+  expect(env.envois.filter((x) => x.f === "paiement-creer")).toHaveLength(0);
+  await page.locator('#rvForm input[name="cgv"]').check();
+  await bouton.click();
+  await expect(page.locator("#main")).toContainText("Paiement en cours", { timeout: 15000 });
+  const envoi = env.envois.find((x) => x.f === "paiement-creer").corps;
+  expect(envoi).toMatchObject({ type: "rdv", rdv: { prestation: "Pose simple", lieu: "cesson", nom: "Cliente Robot" } });
+  expect(env.envois.filter((x) => x.f === "demandes")).toHaveLength(0); // le rendez-vous est créé par le serveur, pas par la page
+  await expect(page.locator("#main")).toContainText("Acompte reçu", { timeout: 20000 });
+  expect(env.erreurs).toEqual([]);
+});
+

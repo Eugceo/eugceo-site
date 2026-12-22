@@ -224,7 +224,7 @@ const mn=s=>{const[a,b]=String(s||"0:0").split(":");return Number(a)*60+Number(b
 const dureeTxt=m=>{const h=Math.floor(m/60),r=m%60;return h?(h+" h"+(r?" "+String(r).padStart(2,"0"):"")):r+" min"};
 const isoJour=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const jourTxt=s=>new Date(s+"T12:00:00").toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});
-async function rdvCharger(){const{data,error}=await sb.rpc("rdv_occupes");RV.occ=error?[]:(data||[]);if(location.hash.startsWith("#/rendezvous"))render(true)}
+async function rdvCharger(){const[o,t]=await Promise.all([sb.rpc("rdv_occupes"),RV.tarifs?Promise.resolve({data:RV.tarifs}):sb.rpc("rdv_tarifs")]);RV.occ=o.error?[]:(o.data||[]);RV.tarifs=t&&t.data||{};if(location.hash.startsWith("#/rendezvous"))render(true)}
 function rdvCreneaux(jour,duree){
   const c=RC();if((c.fermes||[]).includes(jour))return[];
   const wd=new Date(jour+"T12:00:00").getDay()||7;const plages=(c.jours||{})[wd]||[];
@@ -255,9 +255,9 @@ function vRdv(){
   const ouvert=R.actif!==false&&prests.length&&Object.values(R.jours||{}).some(x=>x&&x.length);
   const intro=`${pageHead(c,"Rendez-vous")}`;
   if(!ouvert)return`${intro}<section class="wrap"><div class="formcard">${form("rdv")}</div></section>${blocks(c.sections)?`<section class="sec"><div class="wrap">${blocks(c.sections)}</div></section>`:""}`;
-  if(RV.envoye){const e=RV.envoye;return`${intro}<section class="wrap"><div class="formcard rdv-ok"><p class="eyebrow">Demande envoyée</p><h3>Merci ${esc(e.prenom)}</h3>
-    <p>Vous avez demandé : <b>${esc(e.prest)}</b>, ${esc(jourTxt(e.jour))} à ${esc(e.heure.replace(":"," h "))}${e.lieu==="domicile"?", chez vous":", à "+esc(R.ville)}.</p>
-    <p>Ce rendez-vous n'est <b>pas encore confirmé</b>. Nous vous répondons rapidement par WhatsApp ou par e-mail.${e.lieu==="domicile"?"":" L'adresse exacte vous sera envoyée avec la confirmation."}</p>
+  if(RV.envoye){const e=RV.envoye;return`${intro}<section class="wrap"><div class="formcard rdv-ok"><p class="eyebrow">${e.acompte?"Acompte reçu":"Demande envoyée"}</p><h3>Merci ${esc(e.prenom)}</h3>
+    <p>${e.acompte?"Votre acompte est bien reçu pour":"Vous avez demandé"} : <b>${esc(e.prest)}</b>, ${esc(jourTxt(e.jour))} à ${esc(e.heure.replace(":"," h "))}${e.lieu==="domicile"?", chez vous":", à "+esc(R.ville)}.</p>
+    <p>Nous vous confirmons ce rendez-vous rapidement, par WhatsApp ou par e-mail.${e.lieu==="domicile"?"":" L'adresse exacte vous sera envoyée avec la confirmation."}${e.acompte?" Un e-mail récapitulatif vous a été envoyé.":""}</p>
     <button type="button" class="btn ghost" data-rv="nouveau">Faire une autre demande</button></div></section>`}
   const p=RV.prest!=null?prests[RV.prest]:null;
   const step=(n,t,body,on)=>`<div class="rv-step${on?"":" off"}"><h3><span>${n}</span>${t}</h3>${on?body:""}</div>`;
@@ -277,10 +277,11 @@ function vRdv(){
     ${field("nom","Nom et prénom","text",{req:1,ac:"name"})}${field("telephone","Téléphone (WhatsApp de préférence)","tel",{ac:"tel",max:30,req:1})}${field("email","E-mail","email",{ac:"email"})}
     ${field("message","Un détail à nous dire ? (facultatif)","textarea",{full:1})}
     <div class="hp" aria-hidden="true"><label>Ne pas remplir<input name="site_web" tabindex="-1" autocomplete="off"></label></div>
-    <p class="rv-recap full">${p?`<b>${esc(p.nom)}</b> · ${esc(jourTxt(RV.jour))} à ${esc((RV.heure||"").replace(":"," h "))} · ${RV.lieu==="domicile"?"chez vous ("+RV.frais+" € de déplacement)":"à "+esc(R.ville)}`:""}</p>
+    <p class="rv-recap full">${p?`<b>${esc(p.nom)}</b> · ${esc(jourTxt(RV.jour))} à ${esc((RV.heure||"").replace(":"," h "))} · ${RV.lieu==="domicile"?"chez vous ("+RV.frais+" € de déplacement)":"à "+esc(R.ville)}`:""}${p&&rvAcompte(p)?`<br>Prix : ${eur2(rvPrix(p))}${RV.lieu==="domicile"?" déplacement compris":""} · <b>acompte à payer maintenant : ${eur2(rvAcompte(p))}</b>, déduit le jour du rendez-vous`:""}</p>
     <label class="consent full"><input type="checkbox" name="ok" required><span>J'accepte qu'EUGCEO utilise ces informations pour organiser ce rendez-vous. Voir la page <a href="#/confidentialite">Confidentialité</a>.</span></label>
-    <div class="full"><button class="btn" type="submit">Demander ce rendez-vous</button></div>
-    <p class="note-s full" style="margin-top:0">Votre demande n'est confirmée qu'après notre réponse, par WhatsApp ou par e-mail.</p>
+    ${p&&rvAcompte(p)?`<label class="consent full"><input type="checkbox" name="cgv" required><span>J'accepte les <a href="#/cgv" target="_blank" rel="noopener">conditions générales de vente</a>, notamment l'acompte : remboursé si j'annule au moins 48 heures avant, conservé en cas d'annulation plus tardive ou d'absence.</span></label>`:""}
+    <div class="full"><button class="btn" type="submit">${p&&rvAcompte(p)?"Payer l'acompte de "+eur2(rvAcompte(p))+" et réserver":"Demander ce rendez-vous"}</button></div>
+    <p class="note-s full" style="margin-top:0">${p&&rvAcompte(p)?"Le créneau vous est réservé 30 minutes, le temps du paiement. Le rendez-vous est ensuite confirmé par WhatsApp ou par e-mail.":"Votre demande n'est confirmée qu'après notre réponse, par WhatsApp ou par e-mail."}</p>
     <div class="full" data-out aria-live="polite"></div></form>`;
   return`${intro}<section class="wrap"><div class="formcard rv">
     ${step(1,"La prestation",s1,true)}
@@ -308,8 +309,10 @@ async function rdvEnvoyer(f){
   if(tel.replace(/\D/g,"").length<9)return show("Indiquez un numéro de téléphone complet : c'est par là que nous confirmons.",1);
   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return show("L'adresse e-mail semble incomplète.",1);
   if(!f.elements.ok.checked)return show("Cochez la case d'accord pour que nous puissions organiser le rendez-vous.",1);
+  if(rvAcompte(p)&&!(f.elements.cgv&&f.elements.cgv.checked))return show("Cochez la case pour accepter les conditions de l'acompte.",1);
   btn.disabled=true;await rdvCharger();
   if(!rdvCreneaux(RV.jour,Number(p.duree)).includes(RV.heure)){btn.disabled=false;RV.heure="";render(true);return}
+  if(rvAcompte(p))return rdvPayer(f,p,{nom,email,telephone:tel,message:v("message")},show,btn);
   const id=(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));
   const data={type:"rdv",nom,email,telephone:tel,message:v("message"),statut:"Nouvelle",envoyeLe:new Date().toISOString(),page:"#/rendezvous",
     prestation:p.nom,duree:Number(p.duree),date:RV.jour,heure:RV.heure,lieu:RV.lieu,rdvStatut:"À confirmer",
@@ -318,6 +321,37 @@ async function rdvEnvoyer(f){
   if(error)return show("L'envoi n'a pas fonctionné. Réessayez, ou écrivez-nous à "+((C.contact||{}).email||"contact@eugceo.fr")+".",1);
   sb.functions.invoke("notifier-rdv",{body:{id}}).catch(()=>{});
   RV.envoye={prenom:nom.split(" ")[0],prest:p.nom,jour:RV.jour,heure:RV.heure,lieu:RV.lieu};RV.occ=null;window.scrollTo(0,0);render(true)}
+/* prix et acompte d'une prestation (tarifs de la Maison) */
+function rvPrix(p){const t=Number((RV.tarifs||{})[p.nom])||0;return t>0?t+(RV.lieu==="domicile"?Number(RV.frais)||0:0):0}
+function rvAcompte(p){const x=rvPrix(p);return x>0?Math.round(x*(Number(B.acomptePct)||40))/100:0}
+/* acompte : le paiement s'ouvre dans un nouvel onglet, cette page attend la confirmation */
+async function rdvPayer(f,p,cl,show,btn){
+  show("Ouverture du paiement sécurisé…");let w=null;try{w=window.open("","_blank")}catch(_){}
+  if(w)try{w.document.write('<p style="font:16px system-ui;padding:40px;text-align:center">Ouverture du paiement sécurisé…</p>')}catch(_){}
+  try{const{data,error}=await sb.functions.invoke("paiement-creer",{body:{type:"rdv",rdv:{...cl,prestation:p.nom,date:RV.jour,heure:RV.heure,lieu:RV.lieu,
+      ...(RV.lieu==="domicile"?{adresse:RV.adr,km:RV.km}:{})}}});
+    let d=data;if(error){try{d=await error.context.json()}catch(_){d={}}}
+    if(d&&d.url){const e={id:d.suivi||"",url:d.url,le:Date.now(),prenom:cl.nom.split(" ")[0],prest:p.nom,jour:RV.jour,heure:RV.heure,lieu:RV.lieu,acompte:d.acompte};store.set("eug_rdv",e);
+      if(w){try{w.location.href=d.url}catch(_){location.href=d.url;return}RV.occ=null;attenteRdv();return}location.href=d.url;return}
+    if(w)try{w.close()}catch(_){}btn.disabled=false;
+    if(d&&d.error==="indisponible"){RV.heure="";RV.occ=null;await rdvCharger();return show("Ce créneau vient d'être pris. Choisissez une autre heure.",1)}
+    if(d&&d.error==="sans_prix")return show("La réservation en ligne de cette prestation n'est pas encore ouverte. Écrivez-nous depuis la page Contact.",1);
+    show("Le paiement n'a pas pu démarrer. Réessayez dans un instant, ou écrivez-nous.",1)}
+  catch(_){if(w)try{w.close()}catch(_){}btn.disabled=false;show("Le paiement n'a pas pu démarrer. Réessayez dans un instant.",1)}}
+let RDV_T=null,RDV_TIC=null;
+function attenteRdv(){const c=store.get("eug_rdv");if(!c||!c.url)return false;
+  if(Date.now()-(c.le||0)>3*3600e3){store.set("eug_rdv",null);return false}
+  main.innerHTML=`<section class="wrap pagehead"><p class="eyebrow">Acompte</p><h1>Paiement en cours…</h1>
+   <div class="lead prose"><p>Le paiement sécurisé s'est ouvert dans un nouvel onglet. Votre créneau vous est réservé 30 minutes. Une fois l'acompte payé, cette page se met à jour toute seule et vous recevez un e-mail récapitulatif.</p></div>
+   <div class="actions" style="margin-top:24px;display:flex;gap:12px;flex-wrap:wrap"><a class="btn" href="${esc(c.url)}" target="_blank" rel="noopener">Rouvrir le paiement</a><button type="button" class="btn ghost" data-rdv-annuler>Choisir un autre créneau</button></div></section>`;
+  window.scrollTo(0,0);clearTimeout(RDV_T);
+  const tic=async()=>{const k=store.get("eug_rdv");if(!k||k.url!==c.url)return;clearTimeout(RDV_T);let st=null;
+    if(c.id){try{if(/^qonto_/.test(c.id))await sb.functions.invoke("qonto-webhook",{body:{commande:c.id}})}catch(_){}try{const{data}=await sb.rpc("commande_statut",{p_id:c.id});st=data}catch(_){}}
+    if(st==="payé"){store.set("eug_rdv",null);RV.envoye={prenom:c.prenom,prest:c.prest,jour:c.jour,heure:c.heure,lieu:c.lieu,acompte:c.acompte||true};RV.occ=null;render(true);return}
+    if(st==="expiré"||st==="annulé"||Date.now()-(c.le||0)>35*60e3&&st!=="en_cours"){store.set("eug_rdv",null);RV.heure="";RV.occ=null;render(true);return}
+    RDV_T=setTimeout(tic,5000)};RDV_TIC=tic;RDV_T=setTimeout(tic,4000);return true}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&RDV_TIC&&store.get("eug_rdv")){clearTimeout(RDV_T);RDV_T=setTimeout(RDV_TIC,300)}});
+document.addEventListener("click",e=>{if(e.target.closest("[data-rdv-annuler]")){clearTimeout(RDV_T);store.set("eug_rdv",null);RV.heure="";RV.occ=null;render(true)}});
 function vMaison(){
   const c=C.maison||{};
   const aMedia=!!(c.image||c.video);
@@ -641,7 +675,7 @@ function render(keepScroll){
   if(att){document.title="EUGCEO · Bientôt";main.innerHTML=vAttente();document.body.dataset.r="attente";lastRoute="attente";footer();return}
   if(r==="regler"){document.title="Régler votre facture · EUGCEO";if(lastRoute!=="regler/"+arg+q){lastRoute="regler/"+arg+q;window.scrollTo(0,0);loadRegler(arg||"",q)}footer();return}
   if(r==="devis"){document.title="Votre devis · EUGCEO";if(lastRoute!=="devis/"+arg){lastRoute="devis/"+arg;window.scrollTo(0,0);loadDevis(arg||"")}footer();return}
-  if(r==="panier"&&store.get("eug_cmd")&&attenteCommande()){}else main.innerHTML=r==="creation"?vCreation(arg):r==="merci"?vMerci(q):(ROUTES[r]||vAccueil)();
+  if(r==="panier"&&store.get("eug_cmd")&&attenteCommande()){}else if(r==="rendezvous"&&store.get("eug_rdv")&&attenteRdv()){}else main.innerHTML=r==="creation"?vCreation(arg):r==="merci"?vMerci(q):(ROUTES[r]||vAccueil)();
   if(r==="panier"){codeEtat=null;const g=document.getElementById("cartForm");if(g)totauxPanier(g)}
   document.body.dataset.r=(r==="creation"||ROUTES[r]||r==="merci")?(r||"accueil"):"accueil";armer();
   main.classList.toggle("nomargin",false);
